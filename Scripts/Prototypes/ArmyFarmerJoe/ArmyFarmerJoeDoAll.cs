@@ -40,9 +40,6 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Other/MergeShops/BocklinArmoryMerge.cs
 //cs_include Scripts/Story/SepulchureSaga/CoreSepulchure.cs
 //cs_include Scripts/Story/LordsofChaos/Core13LoC.cs
-//cs_include Scripts/Good/BLoD/CoreBLOD.cs
-//cs_include Scripts/Darkon/CoreDarkon.cs
-//cs_include Scripts/Story/7DeadlyDragons/Core7DD.cs
 //cs_include Scripts/Other/Classes/KingsEcho.cs
 using System;
 using System.Collections.Generic;
@@ -88,6 +85,8 @@ public class ArmyFarmerJoeDoAll
     private static readonly CoreBLOD BLoD = new();
     private static readonly CoreDarkon Darkon = new();
     private static readonly Core7DD DD = new();
+    private static readonly CoreNation Nation = new();
+    private static readonly CoreNSOD NSoD = new();
 
     private const int Rank10ClassPoints = 302500;
     // Checked by ID: Praxis checked by name, missed the owned stack and kept farming at max stack.
@@ -14203,42 +14202,15 @@ public class ArmyFarmerJoeDoAll
         )
             return false;
 
-        // /tercessuinotlim has a 6-player room cap: split into Group 0 (Players 1-4) and Group 1 (Players 5-7).
+        // ArchFiend.GetArchfiend used to run as one per-account doWork (same drift as DoT, 2026-11-30).
+        // Void Promotion (8476, rewards the Abyssal Contract that merges into ArchFiend) is split into synced steps; the Nation currency farms keep the
+        // official multi-method logic but run as group farms (they kill Escherion, Vath, Hydra,
+        // Taro and the Void Aura bosses), shop buys run per account.
         if (!Army.AllPlayersSatisfy("STEP3B_AF_ALL_HAVE", HasArchFiend))
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP3B_AF_CLASS",
-                        HasArchFiend,
-                        () =>
-                        {
-                            if (HasArchFiend())
-                                return;
-
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                            AF.GetArchfiend(rankUp: false);
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+            ApplyArmyRoomSettings();
+            if (!RunStep3BArchFiendChain())
+                return false;
         }
         else if (!Army.SyncArmy("STEP3B_AF_CLASS_SKIP"))
             return false;
@@ -14246,6 +14218,129 @@ public class ArmyFarmerJoeDoAll
         RankUpClassForArmy("ArchFiend");
         return !Bot.ShouldExit;
     }
+
+    #region Step 3B: ArchFiend chain (coordinated)
+    // Official currency farm run by every account still missing the item, in the shared Army
+    // room (same maps and cells), finished accounts help.
+    private bool RunGroupFarmStep(string objectiveName, ClassType role, Func<bool> isDone, Action work) =>
+        RunCoordinatedCombatStep(
+            objectiveName,
+            isDone,
+            isDone,
+            "*",
+            role,
+            () =>
+            {
+                if (!isDone())
+                    work();
+            }
+        );
+
+    private bool RunStep3BArchFiendChain()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int ContractQuest = 8476;
+        bool HasArchFiend() => core.CheckInventory("ArchFiend", 1, toInv: false);
+        bool HasContract() => HasArchFiend() || core.CheckInventory("Abyssal Contract");
+        bool NeedsAbyssalStar() => !HasContract() && !core.CheckInventory("Abyssal Star");
+        bool NeedsBloodStar() => !HasContract() && !core.CheckInventory("Blood Star of the Archfiend");
+        bool Has(string item, int quant) => core.CheckInventory(item, quant);
+
+        void Accept()
+        {
+            core.AddDrop(Nation.bagDrops);
+            core.AddDrop("Abyssal Contract");
+            core.EnsureAccept(ContractQuest);
+        }
+
+        bool Buy(string step, Func<bool> isDone, Action buy) =>
+            RunSoloOkStep($"STEP3B_AF_{step}", isDone, () =>
+            {
+                Accept();
+                buy();
+            });
+
+        bool GroupFarm(string step, ClassType role, Func<bool> isDone, Action farm) =>
+            RunGroupFarmStep($"STEP3B_AF_{step}", role, isDone, () =>
+            {
+                Accept();
+                farm();
+            });
+
+        bool Fight(string step, string map, string monster, string item) =>
+            RunCoordinatedHuntStep($"STEP3B_AF_{step}", ContractQuest, map, monster, item, 1, isTemp: false,
+                role: ClassType.Boss, checkBankAlso: false, beforeHunt: _ => core.AddDrop(Nation.bagDrops),
+                isEnabled: () => !HasContract());
+
+        return RunSoloOkStep("STEP3B_AF_LEVEL_50",
+                () => HasContract() || Bot.Player.Level >= 50,
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    Farm.Experience(50);
+                })
+            && GroupFarm("UNI13", ClassType.Farm,
+                () => HasContract() || Has(Nation.Uni(13), 3),
+                () => Nation.FarmUni13(3))
+            && Buy("PINK_STAR_BUY",
+                () => HasContract() || core.CheckInventory("Pink Star Diamond of Nulgath"),
+                () => Adv.BuyItem("tercessuinotlim", 1951, "Pink Star Diamond of Nulgath"))
+            && Fight("MERCUTIO", "mercutio", "Mercutio", "Immortal Joe's Black Star")
+            // Abyssal Star (only when missing): Dark Crystal Shard, Tainted Gem, Gem of Nulgath, /evilwarnul shop.
+            && GroupFarm("DARK_CRYSTAL_SHARD", ClassType.Boss,
+                () => !NeedsAbyssalStar() || Has("Dark Crystal Shard", 200),
+                () => Nation.FarmDarkCrystalShard(200))
+            && GroupFarm("TAINTED_GEM", ClassType.Farm,
+                () => !NeedsAbyssalStar() || Has("Tainted Gem", 300),
+                () => Nation.FarmTaintedGem(300))
+            && GroupFarm("GEM_OF_NULGATH", ClassType.Farm,
+                () => !NeedsAbyssalStar() || Has("Gem of Nulgath", 200),
+                () => Nation.FarmGemofNulgath(200))
+            && Buy("ABYSSAL_STAR_BUY",
+                () => !NeedsAbyssalStar(),
+                () => core.BuyItem("evilwarnul", 456, "Abyssal Star"))
+            && Buy("GOLD_STAR_BUY",
+                () => HasContract() || core.CheckInventory("Gold Star of Avarice"),
+                () => Adv.BuyItem("tercessuinotlim", 1951, "Gold Star of Avarice"))
+            // Blood Star of the Archfiend (only when missing): Blood Gems, Totems, Void Auras, Favor, /shadowblast shop.
+            && GroupFarm("BLOOD_GEM", ClassType.Boss,
+                () => !NeedsBloodStar() || Has("Blood Gem of the Archfiend", 20),
+                () => Nation.FarmBloodGem(20))
+            && GroupFarm("TOTEM", ClassType.Boss,
+                () => !NeedsBloodStar() || Has("Totem of Nulgath", 8),
+                () => Nation.FarmTotemofNulgath(8))
+            && GroupFarm("VOID_AURAS", ClassType.Boss,
+                () => !NeedsBloodStar() || Has("Void Aura", 2),
+                () =>
+                {
+                    if (!core.CheckInventory("Sepulchure's DoomKnight Armor"))
+                        NSoD.RetrieveVoidAuras(2);
+                    else
+                        NSoD.VoidAuras(2);
+                })
+            && GroupFarm("ARCHFIEND_FAVOR", ClassType.Farm,
+                () => !NeedsBloodStar() || Has("Archfiend's Favor", 999),
+                () => Nation.ApprovalAndFavor(0, 999))
+            && Buy("BLOOD_STAR_BUY",
+                () => !NeedsBloodStar(),
+                () => core.BuyItem("shadowblast", 1206, "Blood Star of the Archfiend"))
+            && Fight("DIRTLICKER", "fiendshard", "Dirtlicker", "Dirtlicker Demoted")
+            && RunCoordinatedTurnInStep("STEP3B_AF_CONTRACT_TURNIN",
+                HasContract,
+                HasContract,
+                () =>
+                {
+                    Accept();
+                    UnbankIfOwned("Unidentified 13", "Pink Star Diamond of Nulgath", "Immortal Joe's Black Star",
+                        "Abyssal Star", "Gold Star of Avarice", "Blood Star of the Archfiend", "Dirtlicker Demoted");
+                    core.EnsureComplete(ContractQuest);
+                    Bot.Wait.ForPickup("Abyssal Contract");
+                })
+            && RunSoloOkStep("STEP3B_AF_CLASS_BUY",
+                HasArchFiend,
+                () => core.BuyItem("tercessuinotlim", 695, 18894, shopItemID: 1925));
+    }
+    #endregion Step 3B: ArchFiend chain (coordinated)
 
     private bool RunStep3BYamiNoRonin()
     {
