@@ -87,6 +87,9 @@ public class ArmyFarmerJoeDoAll
     private static readonly Core7DD DD = new();
     private static readonly CoreNation Nation = new();
     private static readonly CoreNSOD NSoD = new();
+    // Types reach AFJ through the existing includes (CoreYnR.cs); never add a //cs_include already reachable.
+    private static readonly CoreLegion Legion = new();
+    private static readonly SwordMaster SM = new();
 
     private const int Rank10ClassPoints = 302500;
     // Checked by ID: Praxis checked by name, missed the owned stack and kept farming at max stack.
@@ -148,6 +151,13 @@ public class ArmyFarmerJoeDoAll
             "GetBoosts",
             "Do the \"Free Boosts\" quests to get some 10minute boosts (the droprate is < 1% so itll take awhile)",
             false
+        ),
+        new Option<bool>(
+            "SuppliesViaHydra",
+            "Supplies: farm at the Hydras",
+            "When a Nation farm uses \"Supplies to Spin the Wheel of Chance\", farm the Relic of Chaos in /hydrachallenge "
+                + "(cell h90: 3 Hydra Heads, all drop it) with the whole Army instead of the default Escherion route.",
+            true
         ),
         new Option<PetChoice>(
             "PetChoice",
@@ -13012,99 +13022,7 @@ public class ArmyFarmerJoeDoAll
             || core.CheckInventory("Yami", 3)
             || core.isCompletedBefore(7428, log: false);
 
-        var darkAllySteps = new CoordinatedStoryStep[]
-        {
-            new(
-                7419,
-                "darkally",
-                "Shadow",
-                () =>
-                {
-                    Story.MapItemQuest(7419, "darkally", 7179, 6);
-                    core.KillMonster("darkally", "r2", "Left", "Shadow", "Shadow Destroyed", 10, log: false);
-                    core.EnsureComplete(7419);
-                }
-            ),
-            new(
-                7420,
-                "darkally",
-                "Underworld Golem",
-                () =>
-                {
-                    core.EnsureAccept(7420);
-                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Granite", 8, log: false);
-                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Diamond", 8, log: false);
-                    core.EnsureComplete(7420);
-                }
-            ),
-            new(
-                7421,
-                "darkally",
-                "*",
-                () =>
-                {
-                    Story.MapItemQuest(7421, "darkally", 7180, 1);
-                    Story.MapItemQuest(7421, "darkally", 7181, 8);
-                }
-            ),
-            new(
-                7422,
-                "darkally",
-                "Dark Makai",
-                () =>
-                {
-                    core.EnsureAccept(7422);
-                    core.Join("darkally", "r2", "Left");
-                    while (!Bot.ShouldExit && !core.CheckInventory(53855, 10))
-                        core.KillMonster("darkally", "r2", "Left", "Dark Makai", log: false);
-                    core.EnsureComplete(7422);
-                }
-            ),
-            new(
-                7423,
-                "darkally",
-                "*",
-                () =>
-                {
-                    core.EnsureAccept(7423);
-                    core.KillMonster("darkally", "r2", "Left", 4452, "Shredded Shadow", 9, log: false);
-                    core.EnsureComplete(7423);
-                }
-            ),
-            new(
-                7424,
-                "darkally",
-                "Legion Defector",
-                () =>
-                {
-                    core.EnsureAccept(7424);
-                    core.HuntMonster("darkally", "Legion Defector", "Defectors Slain", 10, log: false);
-                    core.HuntMonster("darkally", "Legion Defector", "Legion Soul", 5, log: false);
-                    core.EnsureComplete(7424);
-                }
-            ),
-            new(
-                7425,
-                "darkally",
-                "Frozen Pyromancer",
-                () => Story.KillQuest(7425, "darkally", "Frozen Pyromancer"),
-                ClassType.Solo
-            ),
-            new(
-                7426,
-                "darkally",
-                "Underworld Golem",
-                () => Story.KillQuest(7426, "darkally", "Underworld Golem")
-            ),
-            new(7427, "darkally", "*", () => Story.MapItemQuest(7427, "darkally", 7182, 1)),
-            new(
-                7428,
-                "darkally",
-                "Underfiend",
-                () => Story.KillQuest(7428, "darkally", "Underfiend"),
-                ClassType.Solo
-            ),
-        };
+        var darkAllySteps = DarkAllySteps();
 
         if (!RunCoordinatedStoryChain("STEP3A_PRAXIS_DARKALLY", darkAllySteps, isEnabled: () => !IsDarkAllyDone()))
             return false;
@@ -14236,6 +14154,18 @@ public class ArmyFarmerJoeDoAll
             }
         );
 
+    // User rule (2026-11-30): wherever Supplies to Spin the Wheel of Chance is farmed, use the Hydra room
+    // (/hydrachallenge h90: 3 Hydra Heads, all drop Relic of Chaos), far faster with the whole Army.
+    // The Nation farms call Supplies without that option, so Supplies runs first with HydraChallenge;
+    // the official farm then only covers what is still missing.
+    // Option "SuppliesViaHydra" (default on) turns it off.
+    private static void FarmNationViaHydraSupplies(string item, int quant, bool returnItem, Action officialFarm)
+    {
+        if (Bot.Config?.Get<bool>("SuppliesViaHydra") != false)
+            Nation.Supplies(item, quant, ReturnItem: returnItem ? item : null, HydraChallenge: true);
+        officialFarm();
+    }
+
     private bool RunStep3BArchFiendChain()
     {
         CoreBots core = CoreBots.Instance;
@@ -14281,7 +14211,7 @@ public class ArmyFarmerJoeDoAll
                 })
             && GroupFarm("UNI13", ClassType.Farm,
                 () => HasContract() || Has(Nation.Uni(13), 3),
-                () => Nation.FarmUni13(3))
+                () => FarmNationViaHydraSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3)))
             && Buy("PINK_STAR_BUY",
                 () => HasContract() || core.CheckInventory("Pink Star Diamond of Nulgath"),
                 () => Adv.BuyItem("tercessuinotlim", 1951, "Pink Star Diamond of Nulgath"))
@@ -14289,13 +14219,13 @@ public class ArmyFarmerJoeDoAll
             // Abyssal Star (only when missing): Dark Crystal Shard, Tainted Gem, Gem of Nulgath, /evilwarnul shop.
             && GroupFarm("DARK_CRYSTAL_SHARD", ClassType.Boss,
                 () => !NeedsAbyssalStar() || Has("Dark Crystal Shard", 200),
-                () => Nation.FarmDarkCrystalShard(200))
+                () => FarmNationViaHydraSupplies("Dark Crystal Shard", 200, true, () => Nation.FarmDarkCrystalShard(200)))
             && GroupFarm("TAINTED_GEM", ClassType.Farm,
                 () => !NeedsAbyssalStar() || Has("Tainted Gem", 300),
-                () => Nation.FarmTaintedGem(300))
+                () => FarmNationViaHydraSupplies("Tainted Gem", 300, true, () => Nation.FarmTaintedGem(300)))
             && GroupFarm("GEM_OF_NULGATH", ClassType.Farm,
                 () => !NeedsAbyssalStar() || Has("Gem of Nulgath", 200),
-                () => Nation.FarmGemofNulgath(200))
+                () => FarmNationViaHydraSupplies("Gem of Nulgath", 200, true, () => Nation.FarmGemofNulgath(200)))
             && Buy("ABYSSAL_STAR_BUY",
                 () => !NeedsAbyssalStar(),
                 () => core.BuyItem("evilwarnul", 456, "Abyssal Star"))
@@ -14344,74 +14274,433 @@ public class ArmyFarmerJoeDoAll
 
     private bool RunStep3BYamiNoRonin()
     {
-        CoreBots core = CoreBots.Instance;
         // By class ID (as CoreYnR): "Yami no Ronin" is also a cosmetic armor (53863) that a name check matches.
         bool HasYnR() => HasClassInInventory(53841);
 
-        bool allLegion = Army.AllPlayersSatisfy(
-            "YNR_FAIL_TO_THE_KING_793",
-            () => core.isCompletedBefore(793, log: false)
-        );
-        core.Logger(
-            $"Step 3B: Yami no Ronin route selected -> {(allLegion ? "Legion" : "Non-Legion")} (Fail to the King [793] check across Army)."
-        );
-
-        if (
-            !RunCooperativeObjective(
-                "STEP3B_YNR_BLADEMASTER_SCROLL",
-                () => HasYnR() || core.CheckInventory("Blademaster Sword Scroll", 1, toInv: false),
-                () =>
-                {
-                    if (HasYnR() || core.CheckInventory("Blademaster Sword Scroll", 1, toInv: false))
-                        return;
-
-                    PrepareCombatLoadoutForArmy(ClassType.Solo);
-                    YnR.BlademasterSwordScroll(nonLegion: !allLegion);
-                },
-                (targetPlayerNumber, targetPlayerName) =>
-                {
-                    Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                },
-                prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Solo)
-            )
-            || !RunCooperativeObjective(
-                "STEP3B_YNR_YOKAI_SCROLL",
-                () => HasYnR() || core.CheckInventory("Yokai Sword Scroll", 1, toInv: false),
-                () =>
-                {
-                    if (HasYnR() || core.CheckInventory("Yokai Sword Scroll", 1, toInv: false))
-                        return;
-
-                    PrepareCombatLoadoutForArmy(ClassType.Farm);
-                    YnR.YokaiSwordScroll();
-                },
-                (targetPlayerNumber, targetPlayerName) =>
-                {
-                    Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
-                },
-                prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Farm)
-            )
-            || !RunCoordinatedTurnInStep(
-                "STEP3B_YNR_TURNIN",
-                HasYnR,
-                HasYnR,
-                () =>
-                {
-                    if (HasYnR())
-                        return;
-                    core.AddDrop("Yami no Ronin");
-                    core.EnsureAccept(7408);
-                    core.Unbank("Blademaster Sword Scroll", "Yokai Sword Scroll");
-                    core.EnsureComplete(7408);
-                    Bot.Wait.ForPickup("Yami no Ronin");
-                }
-            )
-        )
+        // The scrolls used to run as two per-account doWorks (CoreYnR); now synced steps (2026-11-30).
+        if (!Army.AllPlayersSatisfy("STEP3B_YNR_ALL_HAVE", HasYnR))
+        {
+            ApplyArmyRoomSettings();
+            if (!RunStep3BYnRChain())
+                return false;
+        }
+        else if (!Army.SyncArmy("STEP3B_YNR_SKIP"))
             return false;
 
         RankUpClassForArmy("Yami no Ronin");
         return !Bot.ShouldExit;
     }
+
+    #region Step 3B: Yami no Ronin chain (coordinated)
+    // CoreYnR: Yami no Ronin (7408) = Blademaster Sword Scroll + Yokai Sword Scroll.
+    private bool RunStep3BYnRChain()
+    {
+        CoreBots core = CoreBots.Instance;
+        bool HasYnR() => HasClassInInventory(53841);
+        bool HasBMScroll() => HasYnR() || core.CheckInventory("Blademaster Sword Scroll", toInv: false);
+        bool HasYokaiScroll() => HasYnR() || core.CheckInventory("Yokai Sword Scroll", toInv: false);
+        // Route per account, exactly as CoreYnR.BlademasterSwordScroll decides (it ignores its nonLegion argument):
+        // Fail to the King (793) done -> The Path to Power (7443), else Legion Sword Training (7410).
+        bool IsLegion() => core.isCompletedBefore(793, log: false);
+        int BMQuest() => IsLegion() ? 7443 : 7410;
+        bool NeedsLegionBM() => !HasBMScroll() && IsLegion();
+        bool NeedsNonLegionBM() => !HasBMScroll() && !IsLegion();
+        // 7445 requires "Shadow Katana Blade" (QuestData.json); CoreYnR checks "Shadow Blade Katana", a name
+        // that does not exist, so it re-forged the katana every time.
+        bool NeedsKatana() => !HasYokaiScroll() && !core.CheckInventory("Shadow Katana Blade");
+        bool NeedsFoldedSteel() => NeedsKatana() && !core.CheckInventory("Folded Steel");
+
+        bool Hunt(string step, int questId, Func<int>? questOf, string map, string monster, string item, int quant,
+            ClassType role, Func<bool> needed, string? cell = null, string? pad = null) =>
+            RunCoordinatedHuntStep($"STEP3B_YNR_{step}", questId, map, monster, item, quant, isTemp: false,
+                role: role, cell: cell, pad: pad, acceptQuest: questOf == null, checkBankAlso: false,
+                beforeHunt: questOf == null ? null : c => c.EnsureAccept(questOf()), isEnabled: needed);
+
+        bool GroupFarm(string step, ClassType role, Func<bool> isDone, Action farm) =>
+            RunGroupFarmStep($"STEP3B_YNR_{step}", role, isDone, farm);
+
+        return RunCoordinatedStoryChain("STEP3B_YNR_DARKALLY", DarkAllySteps(),
+                isEnabled: () => !HasYnR() && !core.isCompletedBefore(7428, log: false))
+            // Blademaster Sword Scroll. Official uses the dodge class for the Lich Lord only because it solos.
+            && Hunt("BM_SAPPHIRE_ORB_LEGION", 0, BMQuest, "frozenlair", "Legion Lich Lord", "Sapphire Orb", 13, ClassType.Boss,
+                NeedsLegionBM, "r3", "Left")
+            && Hunt("BM_SAPPHIRE_ORB", 0, BMQuest, "frozenlair", "Legion Lich Lord", "Sapphire Orb", 26, ClassType.Boss,
+                NeedsNonLegionBM, "r3", "Left")
+            && Hunt("BM_AEACUS_LEGION", 0, BMQuest, "judgement", "Ultra Aeacus", "Aeacus Empowered", 50, ClassType.Boss,
+                NeedsLegionBM, "r10a", "Spawn")
+            && Hunt("BM_AEACUS", 0, BMQuest, "judgement", "Ultra Aeacus", "Aeacus Empowered", 100, ClassType.Boss,
+                NeedsNonLegionBM, "r10a", "Spawn")
+            && GroupFarm("BM_LEGION_TOKENS", ClassType.Farm,
+                () => !NeedsLegionBM() || core.CheckInventory("Legion Token", 17500),
+                () =>
+                {
+                    core.EnsureAccept(7443);
+                    Legion.FarmLegionToken(17500);
+                })
+            && RunSoloOkStep("STEP3B_YNR_BM_MEDITATION",
+                () => !NeedsLegionBM() || core.CheckInventory("Meditation"),
+                () => FarmMeditationForBlademasterScroll(core))
+            && Hunt("BM_TRAITORS_TRACT", 7410, null, "darkally", "Underfiend", "Traitor's Tract", 250, ClassType.Boss, NeedsNonLegionBM)
+            && Hunt("BM_OGRE_TITAN", 7410, null, "shadowsong", "Oh'Garr", "Ogre Titan's Resonance", 250, ClassType.Boss, NeedsNonLegionBM)
+            && Hunt("BM_SHADOW_DRAGONLORD", 7410, null, "shadowgrove", "Titan Shadow Dragonlord", "Shadow Dragonlord's Shroud", 250,
+                ClassType.Boss, NeedsNonLegionBM)
+            && Hunt("BM_DISCIPLINE", 7410, null, "evilwardage", "Blade Master", "Discipline", 1, ClassType.Solo, NeedsNonLegionBM)
+            // Dage PvP: each account in its own room (see RunDagePvPInOwnRoom).
+            && RunSoloOkStep("STEP3B_YNR_BM_DAGE_PVP",
+                () => !NeedsNonLegionBM() || HasDagePvPRewards(400, 50, 1000),
+                () =>
+                {
+                    core.EnsureAccept(7410);
+                    RunDagePvPInOwnRoom(400, 50, 1000);
+                })
+            && RunCoordinatedTurnInStep("STEP3B_YNR_BM_TURNIN",
+                HasBMScroll,
+                HasBMScroll,
+                () =>
+                {
+                    int quest = BMQuest();
+                    Quest? data = TryLoadQuest(quest);
+                    if (data?.Requirements != null)
+                        UnbankIfOwned(data.Requirements.Select(r => r.Name).ToArray());
+                    core.AddDrop("Blademaster Sword Scroll");
+                    core.EnsureAccept(quest);
+                    core.EnsureComplete(quest);
+                    Bot.Wait.ForPickup("Blademaster Sword Scroll");
+                })
+            // Yokai Sword Scroll (7445): Orochi scales, Darkened Essence, Oni Skull Charm, Shadow Katana Blade.
+            && Hunt("YOKAI_OROCHI_SCALES", 7445, null, "shadowfortress", "*", "Perfect Orochi Scales", 888, ClassType.Farm,
+                () => !HasYokaiScroll(), "r12", "Top")
+            && Hunt("YOKAI_DARKENED_ESSENCE", 7445, null, "shadowrealmpast", "*", "Darkened Essence", 600, ClassType.Farm,
+                () => !HasYokaiScroll(), "Enter", "Spawn")
+            && RunSoloOkStep("STEP3B_YNR_YOKAI_ONI_CHARM_BUY",
+                () => HasYokaiScroll() || core.CheckInventory("Oni Skull Charm"),
+                () => Adv.BuyItem("akiba", 131, "Oni Skull Charm"))
+            // Shadow Katana Blade: 10 Yami, Folded Steel (7444), 15 Platinum Paragon Medals, /underworld shop.
+            && GroupFarm("KATANA_YAMI", ClassType.Farm,
+                () => !NeedsKatana() || core.CheckInventory("Yami", 10),
+                () => YnR.Yami(10))
+            && Hunt("FOLDED_ETERNITY_FLAME", 7444, null, "fotia", "Amia the Cult Leader", "Eternity Flame", 1, ClassType.Boss, NeedsFoldedSteel)
+            && Hunt("FOLDED_KATANA_BLUEPRINT", 7444, null, "shadowfortress", "Jaaku", "Shadow Katana Blueprint", 1, ClassType.Boss,
+                NeedsFoldedSteel)
+            && GroupFarm("FOLDED_OBSIDIAN_ROCK", ClassType.Farm,
+                () => !NeedsFoldedSteel() || core.CheckInventory("Obsidian Rock", 108),
+                () =>
+                {
+                    if (!IsLegion())
+                        Legion.ObsidianRock(108);
+                    else
+                    {
+                        Legion.SoulForgeHammer();
+                        Legion.FarmLegionToken(220);
+                        core.BuyItem("underworld", 577, "Obsidian Rock", 108);
+                    }
+                })
+            && GroupFarm("FOLDED_FLAME_FORGED_METAL", ClassType.Boss,
+                () => !NeedsFoldedSteel() || core.CheckInventory("Flame-Forged Metal", 13),
+                () => YnR.FlameForgedMetal(13))
+            && Hunt("FOLDED_WEAPON_IMPRINT", 7444, null, "doomvaultb", "Undead Raxgore", "Weapon Imprint", 15, ClassType.Boss,
+                NeedsFoldedSteel, "r26", "Left")
+            && RunCoordinatedTurnInStep("STEP3B_YNR_FOLDED_STEEL_TURNIN",
+                () => !NeedsFoldedSteel(),
+                () => !NeedsFoldedSteel(),
+                () =>
+                {
+                    UnbankIfOwned("Flame-Forged Metal", "Obsidian Rock", "Eternity Flame", "Weapon Imprint", "Shadow Katana Blueprint");
+                    core.AddDrop("Folded Steel");
+                    core.EnsureAccept(7444);
+                    core.EnsureComplete(7444);
+                    Bot.Wait.ForPickup("Folded Steel");
+                })
+            && RunSoloOkStep("STEP3B_YNR_KATANA_BUY",
+                () => !NeedsKatana(),
+                () =>
+                {
+                    Adv.BuyItem("underworld", 238, "Platinum Paragon Medal", 15);
+                    Adv.BuyItem("underworld", 577, "Shadow Katana Blade", 1);
+                })
+            && RunCoordinatedTurnInStep("STEP3B_YNR_YOKAI_TURNIN",
+                HasYokaiScroll,
+                HasYokaiScroll,
+                () =>
+                {
+                    UnbankIfOwned("Shadow Katana Blade", "Perfect Orochi Scales", "Oni Skull Charm", "Darkened Essence");
+                    core.AddDrop("Yami no Ronin Katana", "Yokai Sword Scroll");
+                    core.EnsureAccept(7445);
+                    core.EnsureComplete(7445);
+                    Bot.Wait.ForPickup("Yokai Sword Scroll");
+                })
+            && RunCoordinatedTurnInStep("STEP3B_YNR_TURNIN",
+                HasYnR,
+                HasYnR,
+                () =>
+                {
+                    core.AddDrop("Yami no Ronin");
+                    core.EnsureAccept(7408);
+                    core.Unbank("Blademaster Sword Scroll", "Yokai Sword Scroll");
+                    core.EnsureComplete(7408);
+                    Bot.Wait.ForPickup("Yami no Ronin");
+                });
+    }
+
+    private static bool HasDagePvPRewards(int trophies, int techniques, int scrolls)
+    {
+        CoreBots core = CoreBots.Instance;
+        return core.CheckInventory("Legion Combat Trophy", trophies)
+            && core.CheckInventory("Technique Observed", techniques)
+            && core.CheckInventory("Sword Scroll Fragment", scrolls);
+    }
+
+    // Same routine as CoreLegion.DagePvP, but in a room of its own: the official one always joins
+    // "dagepvp-999999", so the whole Army would land in one PvP room and on the wrong teams. User rule:
+    // every account needs an independent room no other account uses. Rooms sit past the subgroup
+    // (0-6) and overflow (10-17) offsets of the Army room number.
+    private const int DagePvPRoomBaseOffset = 40;
+
+    private void RunDagePvPInOwnRoom(int trophyQuant, int techniqueQuant, int scrollQuant)
+    {
+        CoreBots core = CoreBots.Instance;
+        if (HasDagePvPRewards(trophyQuant, techniqueQuant, scrollQuant))
+            return;
+
+        int room = ComputeArmyRoomNumber(DagePvPRoomBaseOffset + Math.Max(1, GetLocalPlayerNumber())) ?? 0;
+        string pvpRoom = room > 0 ? $"dagepvp-{room}" : "dagepvp-999999";
+        bool canSoloBoss = core.CBOBool("PvP_SoloPvPBoss", out bool _);
+        core.AddDrop("Legion Combat Trophy", "Technique Observed", "Sword Scroll Fragment");
+        core.EquipClass(ClassType.Solo);
+        core.Logger($"Dage PvP in own room '{pvpRoom}'.");
+
+        void LeavePvP()
+        {
+            while (!Bot.ShouldExit && Bot.Map.Name != "battleon")
+            {
+                if (!Bot.Player.Alive)
+                    Bot.Wait.ForTrue(() => Bot.Player.Alive, 100);
+                Bot.Combat.CancelTarget();
+                Bot.Wait.ForCombatExit();
+                Bot.Map.Join("battleon-999999");
+                Bot.Wait.ForMapLoad("battleon");
+                core.Sleep(1500);
+            }
+        }
+
+        bool DiedOrReset() => !Bot.Player.Alive || Bot.Player.Cell == "Enter0";
+
+        while (!Bot.ShouldExit && !HasDagePvPRewards(trophyQuant, techniqueQuant, scrollQuant))
+        {
+            core.FarmingLogger("Legion Combat Trophy", trophyQuant);
+            core.FarmingLogger("Technique Observed", techniqueQuant);
+            core.FarmingLogger("Sword Scroll Fragment", scrollQuant);
+            core.Join(pvpRoom, "Enter0", "Spawn");
+
+            core.PvPMove(1, "r2", 475, 269);
+            core.PvPMove(4, "r4", 963, 351);
+            core.PvPMove(7, "r5", 843, 189);
+            core.PvPMove(9, "r6", 937, 389);
+
+            if (scrollQuant > 0 && !core.CheckInventory("Sword Scroll Fragment", scrollQuant))
+            {
+                core.PvPMove(11, "r7", 513, 286);
+                core.PvPMove(15, "r10", 832, 347);
+                core.PVPKilling();
+                if (DiedOrReset())
+                {
+                    LeavePvP();
+                    continue;
+                }
+                core.PvPMove(20, "r11", 943, 391);
+                core.PVPKilling();
+                if (DiedOrReset())
+                {
+                    LeavePvP();
+                    continue;
+                }
+                core.PvPMove(21, "r10", 9, 397);
+                core.PvPMove(19, "r7", 7, 392);
+                core.PvPMove(14, "r6", 482, 483);
+            }
+
+            if (core.CheckInventory("Legion Combat Trophy", trophyQuant) && core.CheckInventory("Technique Observed", techniqueQuant))
+            {
+                LeavePvP();
+                continue;
+            }
+
+            bool died = false;
+            foreach ((int mtcid, string cell, int x, int y) in new[] { (12, "r12", 758, 338), (23, "r13", 933, 394), (25, "r14", 846, 181) })
+            {
+                core.PvPMove(mtcid, cell, x, y);
+                if (!canSoloBoss)
+                    core.PVPKilling();
+                if (DiedOrReset())
+                {
+                    died = true;
+                    break;
+                }
+            }
+            if (died)
+            {
+                LeavePvP();
+                continue;
+            }
+
+            core.PvPMove(28, "r15", 941, 348);
+            int startTrophy = Bot.Inventory.GetQuantity("Legion Combat Trophy");
+            int startTechnique = Bot.Inventory.GetQuantity("Technique Observed");
+            int startScroll = Bot.Inventory.GetQuantity("Sword Scroll Fragment");
+            Bot.Kill.Monster(27);
+            if (!DiedOrReset())
+            {
+                Bot.Wait.ForDrop("Legion Combat Trophy", 40);
+                Bot.Wait.ForPickup("Legion Combat Trophy");
+                Bot.Wait.ForTrue(
+                    () => Bot.Inventory.GetQuantity("Legion Combat Trophy") > startTrophy
+                        || Bot.Inventory.GetQuantity("Technique Observed") > startTechnique
+                        || Bot.Inventory.GetQuantity("Sword Scroll Fragment") > startScroll,
+                    60
+                );
+            }
+            LeavePvP();
+        }
+
+        if (Bot.Map.Name == "dagepvp")
+            core.Join("Battleon-99999");
+    }
+
+    // CoreYnR's Meditation pick (7411-7414): the BladeMaster/SwordMaster class this account owns, ranked up, then 1 Bone Sigil.
+    private void FarmMeditationForBlademasterScroll(CoreBots core)
+    {
+        core.AddDrop("Meditation");
+        int questId;
+        if (core.CheckInventory(22933))
+        {
+            questId = 7412;
+            Adv.RankUpClass("BladeMaster");
+        }
+        else if (core.CheckInventory(22859))
+        {
+            questId = 7411;
+            Adv.RankUpClass("BladeMaster");
+        }
+        else if (core.CheckInventory(53836))
+        {
+            questId = 7413;
+            Adv.RankUpClass("SwordMaster");
+        }
+        else
+        {
+            if (!core.CheckInventory("SwordMaster"))
+                SM.GetSwordMaster();
+            questId = 7414;
+            Adv.RankUpClass("SwordMaster");
+        }
+
+        SetClass(ClassType.Solo);
+        core.EnsureAccept(questId);
+        Legion.BoneSigil(1);
+        core.EnsureComplete(questId);
+        Bot.Wait.ForPickup("Meditation");
+    }
+
+    // /darkally story (7419-7428), required for Yami (7409). Shared by Praxis (3A) and Yami no Ronin (3B).
+    private CoordinatedStoryStep[] DarkAllySteps()
+    {
+        CoreBots core = CoreBots.Instance;
+        return new CoordinatedStoryStep[]
+        {
+            new(
+                7419,
+                "darkally",
+                "Shadow",
+                () =>
+                {
+                    Story.MapItemQuest(7419, "darkally", 7179, 6);
+                    core.KillMonster("darkally", "r2", "Left", "Shadow", "Shadow Destroyed", 10, log: false);
+                    core.EnsureComplete(7419);
+                }
+            ),
+            new(
+                7420,
+                "darkally",
+                "Underworld Golem",
+                () =>
+                {
+                    core.EnsureAccept(7420);
+                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Granite", 8, log: false);
+                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Diamond", 8, log: false);
+                    core.EnsureComplete(7420);
+                }
+            ),
+            new(
+                7421,
+                "darkally",
+                "*",
+                () =>
+                {
+                    Story.MapItemQuest(7421, "darkally", 7180, 1);
+                    Story.MapItemQuest(7421, "darkally", 7181, 8);
+                }
+            ),
+            new(
+                7422,
+                "darkally",
+                "Dark Makai",
+                () =>
+                {
+                    core.EnsureAccept(7422);
+                    core.Join("darkally", "r2", "Left");
+                    while (!Bot.ShouldExit && !core.CheckInventory(53855, 10))
+                        core.KillMonster("darkally", "r2", "Left", "Dark Makai", log: false);
+                    core.EnsureComplete(7422);
+                }
+            ),
+            new(
+                7423,
+                "darkally",
+                "*",
+                () =>
+                {
+                    core.EnsureAccept(7423);
+                    core.KillMonster("darkally", "r2", "Left", 4452, "Shredded Shadow", 9, log: false);
+                    core.EnsureComplete(7423);
+                }
+            ),
+            new(
+                7424,
+                "darkally",
+                "Legion Defector",
+                () =>
+                {
+                    core.EnsureAccept(7424);
+                    core.HuntMonster("darkally", "Legion Defector", "Defectors Slain", 10, log: false);
+                    core.HuntMonster("darkally", "Legion Defector", "Legion Soul", 5, log: false);
+                    core.EnsureComplete(7424);
+                }
+            ),
+            new(
+                7425,
+                "darkally",
+                "Frozen Pyromancer",
+                () => Story.KillQuest(7425, "darkally", "Frozen Pyromancer"),
+                ClassType.Solo
+            ),
+            new(
+                7426,
+                "darkally",
+                "Underworld Golem",
+                () => Story.KillQuest(7426, "darkally", "Underworld Golem")
+            ),
+            new(7427, "darkally", "*", () => Story.MapItemQuest(7427, "darkally", 7182, 1)),
+            new(
+                7428,
+                "darkally",
+                "Underfiend",
+                () => Story.KillQuest(7428, "darkally", "Underfiend"),
+                ClassType.Solo
+            ),
+        };
+    }
+
+    #endregion Step 3B: Yami no Ronin chain (coordinated)
     #endregion Step 3B: Level 80 Progression
 
     #region Step 3C: Level 90 Progression (Verus DoomKnight & Forge Capes)
