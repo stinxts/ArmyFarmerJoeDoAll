@@ -1022,7 +1022,8 @@ public class CoreArmyFJ
     // loops jump back to their target cell) and even nudges rejoin the current map.
     // From the 3rd nudge a "still stuck" warning is logged. Escalation per stall streak: the 3rd
     // nudge is a relog, the 5th restarts the script (a blocked doWork only ends with ShouldExit).
-    // A real fight always changes monster HP, so bosses are never nudged.
+    // A real fight changes monster HP, so a boss fight is not nudged, but only for
+    // MaxFightWithoutRewardMinutes without any reward (XP, gold, item, rep); after that it is a stall.
     // Fast path: the usual manual unstick is "/join house". The farm loops join their map only
     // once, so the account then idled in the house forever; now, after OffMapRecoverySeconds
     // in a /house without progress, it is sent back to the objective map.
@@ -1030,6 +1031,9 @@ public class CoreArmyFJ
     // Army had finished and waited on it (quest 3620, 2026-11-27).
     public int WorkStallMinutes { get; set; } = 3;
     public int OffMapRecoverySeconds { get; set; } = 20;
+
+    // Slowest real kill seen: Trigoras Phase 2 took 16 min solo (P2, 2026-11-30); 25 leaves margin.
+    public int MaxFightWithoutRewardMinutes { get; set; } = 25;
 
     // Escalation of one stall streak: relog at nudge 3 (~9 min), script restart at nudge 5 (~15 min).
     public int StallRelogAfterNudges { get; set; } = 3;
@@ -1116,7 +1120,9 @@ public class CoreArmyFJ
     {
         string? objectiveMap = NormalizeMapKey(targetMap);
         string lastSignature = ReadWorkProgressSignature();
+        string lastHardSignature = ReadHardProgressSignature();
         DateTime lastProgress = DateTime.UtcNow;
+        DateTime lastHardProgress = DateTime.UtcNow;
         DateTime? strandedSince = null;
         DateTime? lonelyOverflowSince = null;
         int lonelyOverflowRetries = 0;
@@ -1145,11 +1151,39 @@ public class CoreArmyFJ
                 return;
             }
 
+            // A teammate restarted and asked to rejoin, but only a sync barrier reads REJOIN. In a long
+            // per-account objective nobody reaches one: P5 asked at 14:40 while P1 sat in DoT.GetDoT,
+            // and P2-P7 kept farming alone for 1h25m (STEP3B_DOT_CLASS, 2026-11-30). playerOne restarts
+            // its script, which re-creates the session; the others then restart via the check above.
+            if (ArmyPlayerNumber == 1 && ArmyRejoinIsPending())
+            {
+                Core.Logger(
+                    $"Army objective {objectiveName}: a teammate asked to rejoin while this account was working; restarting the script to re-create the Army session.",
+                    "StallGuard"
+                );
+                RequestStallScriptRestart(objectiveName);
+                return;
+            }
+
             string signature = ReadWorkProgressSignature();
-            bool progressed = signature != lastSignature;
+            string hardSignature = ReadHardProgressSignature();
+            if (hardSignature != lastHardSignature)
+            {
+                lastHardSignature = hardSignature;
+                // A relog reloads the inventory and changes this signature; that is not a reward.
+                if (DateTime.UtcNow - lastStallRecoveryAt >= TimeSpan.FromSeconds(Math.Max(5, StallRecoveryGraceSeconds)))
+                    lastHardProgress = DateTime.UtcNow;
+            }
+
+            // Monster HP alone counts only for a while: P1 fought Trigoras Phase 2 for 1h22m without a
+            // kill (HP kept moving, so no nudge ever fired) while P2-P7 had killed it in 4-16 min.
+            bool hardProgressRecent =
+                DateTime.UtcNow - lastHardProgress < TimeSpan.FromMinutes(Math.Max(WorkStallMinutes, MaxFightWithoutRewardMinutes));
+            bool progressed = signature != lastSignature && hardProgressRecent;
+            if (signature != lastSignature)
+                lastSignature = signature;
             if (progressed)
             {
-                lastSignature = signature;
                 lastProgress = DateTime.UtcNow;
                 // A recovery's own map change / relog changes the signature (cell monsters, inventory
                 // reload); only a change outside that window is real progress and ends the escalation.
@@ -1441,12 +1475,7 @@ public class CoreArmyFJ
     {
         try
         {
-            StringBuilder sb = new();
-            sb.Append(Bot.Player.Level).Append('|').Append(Bot.Player.XP).Append('|').Append(Bot.Player.Gold).Append('|');
-            sb.Append(Bot.Inventory.Items?.Sum(i => (long)i.Quantity) ?? 0).Append('|');
-            sb.Append(Bot.Inventory.Items?.Count ?? 0).Append('|');
-            sb.Append(Bot.TempInv.Items?.Sum(i => (long)i.Quantity) ?? 0).Append('|');
-            sb.Append(Bot.Reputation.FactionList?.Sum(f => (long)f.Rep) ?? 0).Append('|');
+            StringBuilder sb = new(ReadHardProgressSignature());
             foreach (var monster in Bot.Monsters.CurrentMonsters ?? Enumerable.Empty<Skua.Core.Models.Monsters.Monster>())
                 sb.Append(monster.MapID).Append(':').Append(monster.HP).Append(',');
             return sb.ToString();
@@ -1455,6 +1484,40 @@ public class CoreArmyFJ
         {
             // Game state is read from a background thread; a failed read must never look like a stall.
             return Guid.NewGuid().ToString();
+        }
+    }
+
+    // Rewards only (no monster HP): a kill, drop, quest turn-in or rep gain changes it.
+    private string ReadHardProgressSignature()
+    {
+        try
+        {
+            StringBuilder sb = new();
+            sb.Append(Bot.Player.Level).Append('|').Append(Bot.Player.XP).Append('|').Append(Bot.Player.Gold).Append('|');
+            sb.Append(Bot.Inventory.Items?.Sum(i => (long)i.Quantity) ?? 0).Append('|');
+            sb.Append(Bot.Inventory.Items?.Count ?? 0).Append('|');
+            sb.Append(Bot.TempInv.Items?.Sum(i => (long)i.Quantity) ?? 0).Append('|');
+            sb.Append(Bot.Reputation.FactionList?.Sum(f => (long)f.Rep) ?? 0).Append('|');
+            return sb.ToString();
+        }
+        catch
+        {
+            return Guid.NewGuid().ToString();
+        }
+    }
+
+    // Read-only (no flags, no logs): safe from the stall-guard thread.
+    private bool ArmyRejoinIsPending()
+    {
+        if (!armySessionStarted || string.IsNullOrWhiteSpace(armySessionId))
+            return false;
+        try
+        {
+            return FindArmyRejoin(ReadArmyLines()) != null;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -1793,6 +1856,10 @@ public class CoreArmyFJ
         "queeniona",
         "baconcatb",
         "caroling",
+        "celestialarena",
+        "celestialarenab",
+        "celestialarenac",
+        "celestialarenad",
         "chaosbattle",
         "chaoslord",
         "chaosrealm",
@@ -1805,6 +1872,8 @@ public class CoreArmyFJ
         "finalshowdown",
         "herotournament",
         "infernalarena",
+        // DoT memory map: every Army room tried held exactly one account (95962..95976, 2026-11-30).
+        "kingcoal",
         "malgor",
         "nothing",
         "ravenscar",
@@ -1898,6 +1967,10 @@ public class CoreArmyFJ
         string? normalized = NormalizeMapKey(mapName);
         return !string.IsNullOrEmpty(normalized) && SoloOnlyMaps.Contains(normalized);
     }
+
+    /// <summary>Room Limit 1 map (hard-coded list or a learned cap of 1): no teammate can ever join.</summary>
+    public bool IsSinglePlayerMap(string? mapName) =>
+        IsSoloOnlyMap(mapName) || GetKnownMapMaxPlayers(mapName) == 1;
 
     private void ApplyQuestSlotBypass(int slot, int value)
     {

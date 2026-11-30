@@ -84,6 +84,8 @@ public class ArmyFarmerJoeDoAll
     private static readonly RemnantsofachampionMerge ROACCore = new();
 
     private const int Rank10ClassPoints = 302500;
+    // Checked by ID: Praxis checked by name, missed the owned stack and kept farming at max stack.
+    private const int DragonShinobiTokenId = 20561;
 
     public enum PetChoice
     {
@@ -499,6 +501,8 @@ public class ArmyFarmerJoeDoAll
     private int _lastOverflowTick;
     private int _emptyOverflowStep;
     private readonly HashSet<int> _triedTeamRooms = new();
+    // Map the overflow room was taken for (first map landed after the overflow).
+    private string? _overflowMapKey;
 
     // A full planned room used to send the account to an EMPTY overflow room, where it farmed
     // alone while the rest of the Army fought together (P7, 2026-11-29). Teammates' rooms come
@@ -558,6 +562,7 @@ public class ArmyFarmerJoeDoAll
         _roomBeforeOverflow = 0;
         _lastRejectedRoom = 0;
         _lastOverflowTick = 0;
+        _overflowMapKey = null;
         if (hadOverflow)
             Army.PublishOverflowRoom(0);
     }
@@ -599,6 +604,41 @@ public class ArmyFarmerJoeDoAll
         {
             Bot.Events.ExtensionPacketReceived -= RoomFullListener;
             Bot.Events.ExtensionPacketReceived += RoomFullListener;
+            Bot.Events.MapChanged -= RestorePlannedRoomAfterLeavingOverflowMap;
+            Bot.Events.MapChanged += RestorePlannedRoomAfterLeavingOverflowMap;
+        }
+        catch { }
+    }
+
+    // The overflow room belongs to the full map only. A long doWork never reaches the restore at
+    // the next objective: after /kingcoal (Room Limit 1) filled 95962/95963, P2/P6/P7 ran the rest
+    // of the DoT chain (thorngarde, techdungeon, stonewooddeep) alone in 95973/95974/95976 (2026-11-30).
+    private void RestorePlannedRoomAfterLeavingOverflowMap(string map)
+    {
+        try
+        {
+            if (_roomOverflowStep == 0)
+                return;
+
+            string? key = string.IsNullOrWhiteSpace(map) ? null : map.Split('-')[0].Trim().ToLowerInvariant();
+            if (key == null || key.StartsWith("house", StringComparison.Ordinal) || key == "whitemap")
+                return;
+
+            if (_overflowMapKey == null)
+            {
+                _overflowMapKey = key;
+                return;
+            }
+
+            if (key == _overflowMapKey)
+                return;
+
+            int plannedRoom = _roomBeforeOverflow;
+            string overflowMap = _overflowMapKey;
+            RestorePlannedRoomAfterOverflow();
+            CoreBots.Instance.Logger(
+                $"Left '/{overflowMap}' (the map that was full); next joins use the planned room {plannedRoom} again."
+            );
         }
         catch { }
     }
@@ -608,6 +648,7 @@ public class ArmyFarmerJoeDoAll
         try
         {
             Bot.Events.ExtensionPacketReceived -= RoomFullListener;
+            Bot.Events.MapChanged -= RestorePlannedRoomAfterLeavingOverflowMap;
         }
         catch { }
     }
@@ -5115,19 +5156,19 @@ public class ArmyFarmerJoeDoAll
         if (
             !RunCooperativeObjective(
                 "BRACKET60_DSS_TOKENS",
-                () => HasDSS() || core.CheckInventory(20561, 300, toInv: false),
+                () => HasDSS() || core.CheckInventory(DragonShinobiTokenId, 300, toInv: false),
                 () =>
                 {
-                    if (HasDSS() || core.CheckInventory(20561, 300))
+                    if (HasDSS() || core.CheckInventory(DragonShinobiTokenId, 300))
                         return;
 
-                    core.AddDrop(20561);
+                    core.AddDrop(DragonShinobiTokenId);
                     SetClass(ClassType.Solo);
                     core.FarmingLogger("Dragon Shinobi Token", 300);
                     try
                     {
                         core.RegisterQuests(7924);
-                        while (!Bot.ShouldExit && !core.CheckInventory(20561, 300))
+                        while (!Bot.ShouldExit && !core.CheckInventory(DragonShinobiTokenId, 300))
                             core.HuntMonster("shadowfortress", "1st Head of Orochi", log: false);
                     }
                     finally
@@ -13097,14 +13138,14 @@ public class ArmyFarmerJoeDoAll
                     "STEP3A_PRAXIS_DS_TOKENS",
                     () =>
                         IsPraxisDone()
-                        || core.CheckInventory(59465)
-                        || core.CheckInventory("Dragon Shinobi Token", 100),
+                        || core.CheckInventory(59465, toInv: false)
+                        || core.CheckInventory(DragonShinobiTokenId, 100, toInv: false),
                     () =>
                     {
                         if (
                             IsPraxisDone()
                             || core.CheckInventory(59465)
-                            || core.CheckInventory("Dragon Shinobi Token", 100)
+                            || core.CheckInventory(DragonShinobiTokenId, 100)
                         )
                             return;
                         ApplyCurrentArmyRoomSettings();
@@ -13121,10 +13162,10 @@ public class ArmyFarmerJoeDoAll
                             );
                             core.EnsureComplete(7924);
                         }
-                        core.AddDrop("Dragon Shinobi Token");
+                        core.AddDrop(DragonShinobiTokenId);
                         SetClass(ClassType.Solo);
                         core.RegisterQuests(7924);
-                        while (!Bot.ShouldExit && !core.CheckInventory("Dragon Shinobi Token", 100))
+                        while (!Bot.ShouldExit && !core.CheckInventory(DragonShinobiTokenId, 100))
                             core.HuntMonster(
                                 "shadowfortress",
                                 "1st Head of Orochi",
@@ -13302,7 +13343,9 @@ public class ArmyFarmerJoeDoAll
             ShouldPreserveEquippedGear()
             || core.CheckInventory("Burning Blade Of Abezeth", 1, toInv: false);
 
-        // /celestialarena* and /celestialarenad are strict 1-player solo maps; helpers cannot join.
+        // /celestialarena* and /celestialarenad are strict 1-player solo maps; helpers cannot join,
+        // so every account fights its own Battle chain with the solo-map class (ArchPaladin).
+        // BBoA.GetBBoA() re-equips core.SoloClass itself, which SetClass already pointed at it.
         if (
             !RunCooperativeObjective(
                 "STEP3B_BBOA",
@@ -13312,14 +13355,14 @@ public class ArmyFarmerJoeDoAll
                     if (HasBBoAOrSkip())
                         return;
 
-                    PrepareCombatLoadoutForArmy(ClassType.Solo);
+                    PrepareCombatLoadoutForArmy(ClassType.Solo, singlePlayerMap: true);
                     BBoA.GetBBoA();
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
                     Bot.Sleep(1000);
                 },
-                prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Solo)
+                prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Solo, singlePlayerMap: true)
             )
         )
             return false;
@@ -14389,6 +14432,12 @@ public class ArmyFarmerJoeDoAll
         "Rogue",
     };
 
+    // Room Limit 1 maps (/celestialarena*, /vordredboss, ...): no support can join, so every account
+    // solos with the safest DPS (ArchPaladin: sustain + enough damage), falling back to the DPS pool.
+    private static readonly string[] SinglePlayerMapClasses = new[] { "ArchPaladin" }
+        .Concat(DpsClasses)
+        .ToArray();
+
     private static readonly string[] StoneCrusherSeatClasses =
     {
         "StoneCrusher",
@@ -14524,6 +14573,9 @@ public class ArmyFarmerJoeDoAll
 
     private string[] GetRoleBossPool()
     {
+        if (_singlePlayerMapLoadout)
+            return SinglePlayerMapClasses;
+
         (int seat, int roomSize) = GetRoomSeat();
         return seat switch
         {
@@ -14549,6 +14601,8 @@ public class ArmyFarmerJoeDoAll
         return FarmClasses;
     }
 
+    // Set by PrepareCombatLoadoutForArmy for a Room Limit 1 target; cleared when the objective ends.
+    private bool _singlePlayerMapLoadout;
     private string? _lastSolo;
     private string? _lastFarm;
     private int _setClassBusy;
@@ -14864,8 +14918,10 @@ public class ArmyFarmerJoeDoAll
         ApplyAndRecordSmartEnhance(className);
     }
 
-    private void PrepareCombatLoadoutForArmy(ClassType role, string? targetMap = null)
+    private void PrepareCombatLoadoutForArmy(ClassType role, string? targetMap = null, bool singlePlayerMap = false)
     {
+        _singlePlayerMapLoadout =
+            role != ClassType.Farm && (singlePlayerMap || Army.IsSinglePlayerMap(targetMap));
         string? targetRace = role == ClassType.Boss ? DetectCurrentCellMonsterRace() : null;
         if (Bot.Player.InCombat || Bot.Monsters.CurrentMonsters.Count > 0)
             LeaveCombatRoomForEquipmentChange();
@@ -18812,17 +18868,26 @@ public class ArmyFarmerJoeDoAll
     )
     {
         RestorePlannedRoomAfterOverflow();
-        return Army.RunCooperativeObjective(
-            objectiveName,
-            isComplete,
-            doWork,
-            help,
-            maxWorkAttempts,
-            EffectiveHelperSubgroupCap(maxPlayersPerSubgroup),
-            prepareForCombat,
-            resolveSubgroupCap,
-            targetMap
-        );
+        _singlePlayerMapLoadout = false;
+        try
+        {
+            return Army.RunCooperativeObjective(
+                objectiveName,
+                isComplete,
+                doWork,
+                help,
+                maxWorkAttempts,
+                EffectiveHelperSubgroupCap(maxPlayersPerSubgroup),
+                prepareForCombat,
+                resolveSubgroupCap,
+                targetMap
+            );
+        }
+        finally
+        {
+            // The solo-map class must not leak into the next objective's SetClass calls.
+            _singlePlayerMapLoadout = false;
+        }
     }
 
     public bool IsPlayer(int playerNumber) => Army.IsArmyPlayer(playerNumber);
