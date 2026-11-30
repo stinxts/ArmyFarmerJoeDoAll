@@ -40,6 +40,9 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Other/MergeShops/BocklinArmoryMerge.cs
 //cs_include Scripts/Story/SepulchureSaga/CoreSepulchure.cs
 //cs_include Scripts/Story/LordsofChaos/Core13LoC.cs
+//cs_include Scripts/Good/BLoD/CoreBLOD.cs
+//cs_include Scripts/Darkon/CoreDarkon.cs
+//cs_include Scripts/Story/7DeadlyDragons/Core7DD.cs
 //cs_include Scripts/Other/Classes/KingsEcho.cs
 using System;
 using System.Collections.Generic;
@@ -82,6 +85,9 @@ public class ArmyFarmerJoeDoAll
     private static readonly BankAllItems BankAllCore = new();
     private static readonly ChaorrupterUnlocked ChaorrupterCore = new();
     private static readonly RemnantsofachampionMerge ROACCore = new();
+    private static readonly CoreBLOD BLoD = new();
+    private static readonly CoreDarkon Darkon = new();
+    private static readonly Core7DD DD = new();
 
     private const int Rank10ClassPoints = 302500;
     // Checked by ID: Praxis checked by name, missed the owned stack and kept farming at max stack.
@@ -611,7 +617,7 @@ public class ArmyFarmerJoeDoAll
     }
 
     // The overflow room belongs to the full map only. A long doWork never reaches the restore at
-    // the next objective: after /kingcoal (Room Limit 1) filled 95962/95963, P2/P6/P7 ran the rest
+    // the next objective: after /kingcoal answered "full" for 95962/95963, P2/P6/P7 ran the rest
     // of the DoT chain (thorngarde, techdungeon, stonewooddeep) alone in 95973/95974/95976 (2026-11-30).
     private void RestorePlannedRoomAfterLeavingOverflowMap(string map)
     {
@@ -13376,42 +13382,15 @@ public class ArmyFarmerJoeDoAll
         CoreBots core = CoreBots.Instance;
         bool HasDoT() => core.CheckInventory("Dragon of Time", 1, toInv: false);
 
-        // /towerofdoom* has a 6-player room cap: split into Group 0 (Players 1-4) and Group 1 (Players 5-7).
+        // DoT.GetDoT used to run as one per-account doWork: the 7 accounts ended on 7 different maps
+        // and P1 soloed Trigoras Phase 2 for 1h22m (2026-11-30). The chain (DragonOfTime.cs, 7716-7724
+        // plus GBoF, PBoD/Doomwood 3, Reshaper, Shifting Pyramid, Collector, Mysterious Egg) now runs
+        // as synced steps: bosses are Army fights, mundane farms run per account between barriers.
         if (!Army.AllPlayersSatisfy("STEP3B_DOT_ALL_HAVE", HasDoT))
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP3B_DOT_CLASS",
-                        HasDoT,
-                        () =>
-                        {
-                            if (HasDoT())
-                                return;
-
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                            DoT.GetDoT(rankUpClass: false, doExtra: false);
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+            ApplyArmyRoomSettings();
+            if (!RunStep3BDoTChain())
+                return false;
         }
         else if (!Army.SyncArmy("STEP3B_DOT_CLASS_SKIP"))
             return false;
@@ -13419,6 +13398,786 @@ public class ArmyFarmerJoeDoAll
         RankUpClassForArmy("Dragon of Time");
         return !Bot.ShouldExit;
     }
+
+    #region Step 3B: Dragon of Time chain (coordinated)
+    private bool HasDragonOfTime() => CoreBots.Instance.CheckInventory("Dragon of Time", 1, toInv: false);
+
+    private bool IsDoTQuestDone(int questId) => HasDragonOfTime() || IsStoryQuestDone(questId);
+
+    // Army fight for one item of a DoT quest: every account still missing it hunts in the same
+    // room (map cap probed), finished accounts help. Quest items are checked with toInv so a
+    // banked copy is pulled back for the turn-in.
+    private bool RunDoTHunt(
+        int questId,
+        string step,
+        string map,
+        string monster,
+        string item,
+        int quant = 1,
+        ClassType role = ClassType.Boss,
+        string? cell = null,
+        string? pad = null,
+        Action<CoreBots>? beforeHunt = null,
+        Func<bool>? isNeeded = null
+    ) =>
+        RunCoordinatedHuntStep(
+            $"STEP3B_DOT_{questId}_{step}",
+            questId,
+            map,
+            monster,
+            item,
+            quant,
+            isTemp: false,
+            role: role,
+            cell: cell,
+            pad: pad,
+            checkBankAlso: false,
+            beforeHunt: beforeHunt,
+            isEnabled: () => !IsDoTQuestDone(questId) && (isNeeded == null || isNeeded())
+        );
+
+    // Army fight with custom work (special boss handling copied from the official script).
+    private bool RunDoTFight(int questId, string step, string map, string helpMonster, ClassType role, Func<bool> hasResult, Action work) =>
+        RunCoordinatedCombatStep(
+            $"STEP3B_DOT_{questId}_{step}",
+            () => IsDoTQuestDone(questId) || hasResult(),
+            () => IsDoTQuestDone(questId) || hasResult(),
+            helpMonster,
+            role,
+            work,
+            targetMap: map
+        );
+
+    // Mundane work (rep, XP, currency farms, shop buys): each account in its own room, barrier at the end.
+    private bool RunSoloOkStep(string objectiveName, Func<bool> isDone, Action work) =>
+        RunSubgroupCooperativeObjective(
+            1,
+            objectiveName,
+            isDone,
+            () =>
+            {
+                if (isDone())
+                    return;
+                LeaveCombatRoomForEquipmentChange();
+                work();
+            },
+            (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
+            maxWorkAttempts: 3
+        );
+
+    private bool RunDoTLevel(int questId, int level) =>
+        RunSoloOkStep(
+            $"STEP3B_DOT_{questId}_LEVEL_{level}",
+            () => IsDoTQuestDone(questId) || Bot.Player.Level >= level,
+            () =>
+            {
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
+                SetClass(ClassType.Farm);
+                Farm.Experience(level);
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
+            }
+        );
+
+    private bool RunDoTTurnIn(int questId, bool chainQuest, params string[] bankAfter)
+    {
+        CoreBots core = CoreBots.Instance;
+        return RunCoordinatedTurnInStep(
+            $"STEP3B_DOT_{questId}_TURNIN",
+            () => IsDoTQuestDone(questId),
+            () => IsDoTQuestDone(questId),
+            () =>
+            {
+                Quest? quest = TryLoadQuest(questId);
+                if (quest?.Requirements != null)
+                    UnbankIfOwned(quest.Requirements.Select(r => r.Name).ToArray());
+                core.EnsureAccept(questId);
+                if (chainQuest)
+                    Story.ChainQuest(questId);
+                else
+                    core.EnsureComplete(questId);
+                Bot.Wait.ForPickup("*");
+                BankIfPresent(bankAfter);
+            }
+        );
+    }
+
+    private bool RunStep3BDoTChain() =>
+        RunDoT7716()
+        && RunDoT7717()
+        && RunDoT7718()
+        && RunDoT7719()
+        && RunDoT7720()
+        && RunDoT7721()
+        && RunDoT7722()
+        && RunDoT7723()
+        && RunDoT7724()
+        && !Bot.ShouldExit;
+
+    // 7716 Acquiring Ancient Secrets
+    private bool RunDoT7716()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 7716;
+        return RunDoTHunt(Q, "HIEROGLYPH", "mummies", "Mummy", "Lost Hieroglyphic", 30, ClassType.Farm, "Enter", "Spawn",
+                beforeHunt: _ => Bot.Quests.UpdateQuest(4614))
+            && RunSoloOkStep("STEP3B_DOT_7716_LOREMASTER_REP",
+                () => IsDoTQuestDone(Q) || Farm.FactionRank("Loremaster") >= 4,
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    Farm.LoremasterREP(4);
+                })
+            && RunSoloOkStep("STEP3B_DOT_7716_MYTHS_BUY",
+                () => IsDoTQuestDone(Q) || core.CheckInventory("Myths of Lore"),
+                () => Adv.BuyItem("librarium", 651, "Myths of Lore"))
+            && RunDoTHunt(Q, "HISTORIA", "timelibrary", "*", "Historia Page", 100, ClassType.Farm, "FrameAQ", "Left")
+            && RunDoTHunt(Q, "FROST_KING", "kingcoal", "Frost King", "Frost King's Story", 1, ClassType.Solo)
+            && RunDoTHunt(Q, "MEMORIES", "baconcatyou", "*", "Your Own Memories", 1, ClassType.Farm, "Enter", "Spawn")
+            && RunDoTTurnIn(Q, true, "Dragon of Time Helm", "Dragon of Time Ponytail");
+    }
+
+    // 7717 Time to Train Yourself
+    private bool RunDoT7717()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 7717;
+        return RunDoTHunt(Q, "DESOLOTH", "dragonchallenge", "Desoloth the Final", "Desoloth's Destructive Aura")
+            && RunDoTHunt(Q, "NYTHERA", "blindingsnow", "Nythera", "Nythera's Patience", 1, ClassType.Solo,
+                beforeHunt: _ => Bot.Quests.UpdateQuest(899))
+            && RunDoTHunt(Q, "GOREGOLD", "greed", "Goregold", "Goregold's Luck",
+                beforeHunt: c => c.AddDrop("Key of Greed"))
+            && RunDoTHunt(Q, "VICTORIOUS", "darkplane", "Victorious", "Victorious's Dignity")
+            // Ancient Trigoras has 2 phases (wiki: 82k / 166k HP, Icey Tomb chain-stun); the official script
+            // farms the Tenacity in Phase 2 (cell r4a). Soloed, P1 never got it in 1h22m: the room fights it now.
+            && RunDoTFight(Q, "TRIGORAS", "trigoras", "Trigoras", ClassType.Boss,
+                () => core.CheckInventory("Trigoras's Tenacity", 3),
+                () =>
+                {
+                    core.AddDrop("Trigoras's Tenacity");
+                    core.EnsureAccept(Q);
+                    core.KillTrigoras("Trigoras's Tenacity", 3, Phase: 2);
+                })
+            && RunDoTTurnIn(Q, true, "Dragon of Time Runes", "Dragon of Time Wings", "Dragon of Time Tail");
+    }
+
+    // 7718 Do You Have the Time?
+    private bool RunDoT7718()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 7718;
+        bool NeedsCodex() => !core.CheckInventory("Chronomancer's Codex");
+        return RunDoTLevel(Q, 31)
+            && RunDoTGoldenBladeOfFate()
+            && RunDoTPinkBladeOfDestruction()
+            && RunDoTHunt(Q, "LAKEN", "underworld", "Laken", "Cross-Era Stabilizer", 1, ClassType.Solo)
+            // Iadoa's Astral Shift halves the haste of anyone without Dragonoid of Hours: Dragonoid first.
+            && RunDoTHunt(Q, "DRAGONOID", "mqlesson", "Dragonoid", "Dragonoid of Hours", 1, ClassType.Solo, isNeeded: NeedsCodex)
+            && RunDoTHunt(Q, "IADOA", "timespace", "Chaos Lord Iadoa", "Chronomancer's Codex", 1, ClassType.Solo, isNeeded: NeedsCodex)
+            && RunDoTHunt(Q, "TIMESTREAM", "arena", "Timestream Rider", "Timestream String", 100, ClassType.Farm)
+            && RunDoTTurnIn(Q, true, "Dragon of Time FangBlade", "Dual Dragon of Time FangBlades");
+    }
+
+    // GoldenBladeOfFate.GetGBoF: 5669-5679.
+    private bool RunDoTGoldenBladeOfFate()
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Needed() => !IsDoTQuestDone(7718) && !core.CheckInventory("Golden Blade of Fate", toInv: false);
+        CoordinatedStoryStep[] steps =
+        {
+            StoryKill(5669, "tutor", "Horc Tutor Trainer"),
+            StoryKill(5670, "prison", "Piggy Drake"),
+            StoryKill(5671, "lavarun", "Phedra", ClassType.Solo),
+            StoryKill(5672, "chaoscrypt", "Chaorrupted Armor"),
+            StoryKill(5673, "j6", "Sketchy Frogzard"),
+            StoryMapItem(5674, "orcpath", 5143, 3),
+            StoryKill(5675, "lair", "Red Dragon", ClassType.Solo),
+            StoryMapItem(5676, "well", 5144),
+            StoryKill(5677, "cellar", "GreenRat"),
+            new(5678, "sepulchure", "Dark Sepulchure", c =>
+            {
+                c.EnsureAccept(5678);
+                if (!c.CheckInventory(38354))
+                    c.HuntMonster("sepulchure", "Dark Sepulchure", "Dark Spirit");
+                c.EnsureComplete(5678);
+            }, ClassType.Solo),
+            new(5679, "yulgar", "*", c =>
+            {
+                c.AddDrop("Golden Blade of Fate");
+                c.EnsureAccept(5679);
+                c.GetMapItem(5145, 1, "yulgar");
+                c.EnsureComplete(5679);
+                Bot.Wait.ForPickup("Golden Blade of Fate");
+            }, isCombat: false),
+        };
+        return RunCoordinatedStoryChain("STEP3B_DOT_GBOF", steps, isEnabled: Needed);
+    }
+
+    // PinkBladeOfDestruciton.GetPBoD: Doomwood Part 3, Fuchsia Dye, Spirit Orbs, Zealous Badges, Ultra Lab drops, 7650.
+    private bool RunDoTPinkBladeOfDestruction()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int PBoDQuest = 7650;
+        bool Needed() => !IsDoTQuestDone(7718) && !core.CheckInventory("Pink Blade of Destruction", toInv: false);
+        bool Done(Func<bool> has) => !Needed() || has();
+
+        return RunDoTDoomwoodPart3(Needed)
+            && RunSoloOkStep("STEP3B_DOT_PBOD_FUCHSIA_DYE",
+                () => Done(() => core.CheckInventory("Fuchsia Dye", 50)),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.AddDrop("Fuchsia Dye");
+                    core.EnsureAccept(PBoDQuest);
+                    while (!Bot.ShouldExit && !core.CheckInventory("Fuchsia Dye", 50))
+                    {
+                        core.EnsureAccept(1487);
+                        core.HuntMonster("natatorium", "Anglerfish", "Pink Coral", 3, log: false);
+                        core.HuntMonster("bloodtuskwar", "Chaotic Vulture", "Amaranth Flower", 5, log: false);
+                        core.EnsureComplete(1487);
+                    }
+                })
+            && RunSoloOkStep("STEP3B_DOT_PBOD_MINE_CRAFTING",
+                () => Done(() => core.isCompletedBefore(2084, log: false)),
+                () => BLoD.UnlockMineCrafting())
+            && RunSoloOkStep("STEP3B_DOT_PBOD_SPIRIT_ORBS",
+                () => Done(() => core.CheckInventory("Spirit Orb", 500)),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    BLoD.SpiritOrb(500);
+                })
+            // Zealous Badge (7616): 7 Kalron the Cryptborg drops + 30 DoomBorg Guard scraps per badge, x5.
+            && RunCoordinatedCombatStep("STEP3B_DOT_PBOD_ZEALOUS_BADGES",
+                () => Done(() => core.CheckInventory("Zealous Badge", 5)),
+                () => Done(() => core.CheckInventory("Zealous Badge", 5)),
+                "*",
+                ClassType.Boss,
+                () =>
+                {
+                    core.AddDrop("Zealous Badge");
+                    core.EnsureAccept(PBoDQuest);
+                    while (!Bot.ShouldExit && !core.CheckInventory("Zealous Badge", 5))
+                    {
+                        core.EnsureAccept(7616);
+                        core.HuntMonster("techdungeon", "Kalron the Cryptborg", "Immutable Dedication", 7, log: false);
+                        core.HuntMonster("techdungeon", "DoomBorg Guard", "Paladin Armor Scraps", 30, log: false);
+                        core.EnsureComplete(7616);
+                    }
+                },
+                targetMap: "techdungeon")
+            && RunCoordinatedHuntStep("STEP3B_DOT_PBOD_BRUTALCORN", PBoDQuest, "undergroundlabb", "Ultra BrutalCorn",
+                "Unicorn Essence", 5, isTemp: false, role: ClassType.Boss, checkBankAlso: false, isEnabled: Needed)
+            && RunCoordinatedHuntStep("STEP3B_DOT_PBOD_BATTLE_GEM", PBoDQuest, "undergroundlabb", "Ultra Battle Gem",
+                "Gem Power", 5, isTemp: false, role: ClassType.Boss, checkBankAlso: false, isEnabled: Needed)
+            && RunCoordinatedTurnInStep("STEP3B_DOT_PBOD_TURNIN",
+                () => !Needed(),
+                () => !Needed(),
+                () =>
+                {
+                    UnbankIfOwned("Fuchsia Dye", "Zealous Badge", "Spirit Orb", "Unicorn Essence", "Gem Power");
+                    core.AddDrop("Pink Blade of Destruction");
+                    core.EnsureAccept(PBoDQuest);
+                    core.EnsureComplete(PBoDQuest, 55884);
+                    Bot.Wait.ForPickup("Pink Blade of Destruction");
+                });
+    }
+
+    // CoreDoomwood.DoomwoodPart3: Thorngarde, Stonewood, Tech Dungeon, Stonewood Forest, Tech Fortress (7589-7653).
+    private bool RunDoTDoomwoodPart3(Func<bool> needed)
+    {
+        static void Cutscene(CoreBots c)
+        {
+            c.Logger("Cutscene > Wait > Jump > Continue");
+            IScriptInterface.Instance.Wait.ForCellChange("Cut2");
+            c.Sleep(2500);
+            c.JumpWait();
+        }
+
+        const string Tg = "thorngarde", Sw = "stonewood", Td = "techdungeon", Swd = "stonewooddeep", Tf = "techfortress";
+        CoordinatedStoryStep[] steps =
+        {
+            StoryHunt(7589, Tg, ClassType.Farm, null,
+                ("CryptHacker", "CryptHacker Slain", 4), ("NecroDrone", "NecroDrone Slain", 1), ("NecroMech", "NecroMech Slain", 1)),
+            StoryHunt(7590, Tg, ClassType.Farm, new[] { (7485, 5) }, ("NecroMech", "Deadtech Key", 5)),
+            StoryKill(7591, Tg, "NecroMech"),
+            StoryKill(7592, Tg, "CryptHacker"),
+            StoryHunt(7593, Tg, ClassType.Farm, null,
+                ("CryptHacker", "Cured Meat", 3), ("NecroMech", "Bag of Grain", 3), ("NecroDrone", "Jug of Water", 5)),
+            StoryMapItem(7594, Tg, 7486),
+            StoryHunt(7595, Tg, ClassType.Farm, new[] { (7487, 1), (7488, 1) }, ("NecroDrone", "Kyger's Bunny", 1)),
+            StoryHunt(7596, Tg, ClassType.Farm, new[] { (7489, 1), (7490, 1), (7491, 1) }, ("NecroMech", "NecroMech Slain", 3)),
+            StoryKill(7597, Tg, "CryptHacker"),
+            StoryHunt(7598, Tg, ClassType.Farm, null, ("CryptHacker", "CryptHacker Headgear", 1), ("NecroDrone", "Deadtech Pieces", 5)),
+            StoryHunt(7599, Tg, ClassType.Farm, null,
+                ("NecroMech", "NecroMech Slain", 5), ("CryptHacker", "CryptHacker Slain", 5), ("NecroDrone", "NecroDrone Slain", 5)),
+            StoryKill(7600, Tg, "Zyrus the BioKnight", ClassType.Solo),
+            StoryHunt(7601, Tg, ClassType.Solo, null,
+                ("NecroDrone", "Deadtech Power Core", 7), ("NecroMech", "NecroMech Targeting Systems", 5),
+                ("CryptHacker", "CryptHacker Circuitry", 15), ("Zyrus the BioKnight", "BioKnight Engine", 3)),
+
+            StoryKill(7603, Sw, "NecroDrone"),
+            StoryHunt(7604, Sw, ClassType.Farm, new[] { (7510, 6) }, ("Doomwood Treeant", "Treeant Pollen", 8)),
+            StoryHunt(7605, Sw, ClassType.Farm, null, ("NecroDrone", "Fresh Marrow", 8), ("NecroMech", "Pristine Wishbone", 1)),
+            new(7606, Sw, "*", () =>
+            {
+                Story.MapItemQuest(7606, Sw, 7511, 4);
+                Story.MapItemQuest(7606, Sw, 7512);
+            }, isCombat: false),
+            StoryKill(7607, Sw, "BioKnight", ClassType.Solo),
+            StoryMapItem(7608, Sw, 7513),
+
+            StoryKill(7609, Td, "NecroMech"),
+            StoryHunt(7610, Td, ClassType.Farm, new[] { (7515, 6) }, ("Rotting Rat", "Rat Slain", 10)),
+            StoryCellHunt(7611, Td, ClassType.Farm,
+                ("r4", "Left", "DoomBorg Guard", "Guard Armor Piece", 5), ("r4", "Left", "DoomBorg Guard", "Guard Helm", 1),
+                ("r4", "Left", "DoomBorg Guard", "Deadtech Polearm", 1)),
+            StoryMapItem(7612, Td, 7514),
+            StoryMapItem(7613, Td, 7516),
+            StoryHunt(7614, Td, ClassType.Farm, new[] { (7517, 1) }, ("DoomBorg Guard", "Deadtech Guard Slain", 12)),
+            StoryKill(7615, Td, "Kalron the Cryptborg", ClassType.Boss),
+
+            new(7623, Swd, "*", c =>
+            {
+                c.EnsureAccept(7623);
+                c.GetMapItem(7528, 1, Swd);
+                c.EnsureComplete(7623);
+                Cutscene(c);
+            }, isCombat: false),
+            StoryCellHunt(7624, Swd, ClassType.Solo, ("r2", "Right", "Asherion", "Defeat Asherion", 1)),
+            new(7625, Swd, "*", c =>
+            {
+                c.EnsureAccept(7625);
+                c.GetMapItem(7529, 1, Swd);
+                c.EnsureComplete(7625);
+                Cutscene(c);
+            }, isCombat: false),
+            new(7626, Swd, "Doomwood Treeant", c =>
+            {
+                c.EnsureAccept(7626);
+                c.KillMonster(Swd, "r2", "Right", "Doomwood Treeant", "Sturdy Wood", 8);
+                Story.MapItemQuest(7626, Swd, 7530, 8);
+            }),
+            new(7627, Swd, "Doomwood Treeant", c =>
+            {
+                c.EnsureAccept(7627);
+                c.KillMonster(Swd, "r3", "Right", "Doomwood Treeant", "Area Cleared", 10);
+                c.GetMapItem(7531, 6, Swd);
+                c.EnsureComplete(7627);
+                c.Jump("r2");
+                c.Sleep(2500);
+                c.Jump("r3");
+            }),
+            StoryCellHunt(7628, Swd, ClassType.Farm, ("r3", "Left", "Target Dummy", "Target Dummy Slain", 6)),
+            StoryCellHunt(7629, Swd, ClassType.Farm, ("r3", "Right", "Doomwood Slime", "Slime Slain", 10)),
+            StoryCellHunt(7630, Swd, ClassType.Farm, ("r3", "Right", "Doomwood Slime", "Stolen Armor", 7)),
+            StoryCellHunt(7631, Swd, ClassType.Farm,
+                ("r7", "Left", "CryptHacker", "Crypthacker Slain", 10), ("r7", "Left", "CryptHacker", "Unidentified Clue", 1)),
+            StoryKill(7632, Swd, "CryptHacker"),
+            StoryCellHunt(7633, Swd, ClassType.Farm,
+                ("r3", "Right", "Doomwood Slime", "Acid Ooze", 6), ("r7", "Right", "NecroDrone", "Explosive Tech", 6)),
+            StoryMapItem(7634, Swd, 7532),
+            new(7635, Swd, "*", c =>
+            {
+                Story.MapItemQuest(7635, Swd, 7533);
+                Cutscene(c);
+            }, isCombat: false),
+            StoryKill(7636, Swd, "Sir Kut", ClassType.Boss),
+
+            StoryKill(7637, Tf, "CryptHacker"),
+            StoryKill(7638, Tf, "NecroDrone"),
+            StoryKill(7639, Tf, "CryptHacker"),
+            StoryHunt(7640, Tf, ClassType.Farm, new[] { (7561, 1) }, ("NecroDrone", "Flare", 1)),
+            StoryHunt(7641, Tf, ClassType.Farm, null, ("NecroDrone", "NecroMedals", 5)),
+            StoryKill(7642, Tf, "NecroMech"),
+            StoryKill(7643, Tf, "CPU", ClassType.Solo),
+            StoryKill(7644, Tf, "DoomBorg Guard"),
+            StoryKill(7645, Tf, "DoomBorg Guard"),
+            StoryKill(7646, Tf, "Vortrix", ClassType.Boss),
+            StoryKill(7653, Tf, "MechaVortrix", ClassType.Boss),
+        };
+        return RunCoordinatedStoryChain("STEP3B_DOT_DOOMWOOD3", steps, isEnabled: needed);
+    }
+
+    // 7719 Through the Wormhole
+    private bool RunDoT7719()
+    {
+        const int Q = 7719;
+        return RunDoTLevel(Q, 40)
+            && RunDoTHunt(Q, "INCARNATION", "cathedral", "Incarnation of Time", "Time Loop Broken")
+            && RunDoTHunt(Q, "ANOMALY", "portalwar", "*", "Anomaly Silenced", 100, ClassType.Farm, "r4", "Right")
+            && RunDoTHunt(Q, "CHRONOLORD", "portalmaze", "ChronoLord", "Chronolord Stopped", 50, ClassType.Farm)
+            && RunDoTHunt(Q, "CORNHOLIO", "ubear", "Cornholio", "Is This a Wormhole?")
+            && RunDoTTurnIn(Q, false);
+    }
+
+    // 7720 Rend
+    private bool RunDoT7720()
+    {
+        const int Q = 7720;
+        return RunDoTLevel(Q, 60)
+            && RunDoTHunt(Q, "SUMMONER", "lairdefend", "Dragon Summoner", "Dimensional Dragon Portal", 2, ClassType.Solo)
+            && RunDoTHunt(Q, "INBUNCHE", "bosschallenge", "Grievous Inbunche", "Brutal Slash Studied", 10)
+            && RunDoTHunt(Q, "HYDRA", "hydrachallenge", "*", "Epic Hydra Fang", 125, ClassType.Boss, "h90", "Left")
+            && RunDoTTurnIn(Q, true, "Dragon of Time Daggers", "Dragon of Time Cleaver");
+    }
+
+    // 7721 Confluence of Fates
+    private bool RunDoT7721()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 7721;
+        return RunDoTLevel(Q, 60)
+            && RunDoTHunt(Q, "IVOLISS", "ivoliss", "Ivoliss", "Sword of Voids")
+            && RunSoloOkStep("STEP3B_DOT_7721_DARKON_RECEIPTS",
+                () => IsDoTQuestDone(Q) || core.CheckInventory("Darkon's Receipt", 100),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    Darkon.FarmReceipt(100);
+                })
+            && RunDoTReshaper()
+            && RunDoTFight(Q, "SEMIRAMIS_FEATHER", "guardiantree", "Terrane", ClassType.Boss,
+                () => core.CheckInventory("Semiramis Feather"),
+                () =>
+                {
+                    // Take Down Terrane (6286) again when the feather is missing, as in the official script.
+                    core.AddDrop("Semiramis Feather");
+                    core.EnsureAccept(6286);
+                    core.KillMonster("guardiantree", "r12", "Left", "Terrane");
+                    core.EnsureComplete(6286);
+                    Bot.Wait.ForPickup("Semiramis Feather");
+                })
+            && RunDoTHunt(Q, "CROSS_DIMENSIONAL", "aqw3d", "*", "Cross-Dimensional Weapons", 300, ClassType.Farm, "r13", "Bottom")
+            && RunDoTShiftingPyramid()
+            && RunDoTFight(Q, "STARLIGHT_SINGULARITY", "whitehole", "Mehensi Serpent", ClassType.Solo,
+                () => core.CheckInventory("Starlight Singularity"),
+                () =>
+                {
+                    // Serpent of the Stars (5186) again, as in the official script.
+                    core.AddDrop("Starlight Singularity");
+                    core.EnsureAccept(5186);
+                    core.HuntMonster("whitehole", "Mehensi Serpent", "Mehen Slain");
+                    core.EnsureComplete(5186);
+                    Bot.Wait.ForPickup("Starlight Singularity");
+                })
+            && RunDoTCollector()
+            && RunSoloOkStep("STEP3B_DOT_7721_COLLECTION_BUY",
+                () => IsDoTQuestDone(Q) || core.CheckInventory(56815),
+                () => Adv.BuyItem("collection", 325, 56815, shopItemID: 6448))
+            && RunDoTTurnIn(Q, true, "Ascended Dragon of Time Runes", "Runes Of Time");
+    }
+
+    // CoreQOM.TheReshaper: Pilgrimage, Guardian Tree, Twisted Cavern, Broken Woods, Kolyaban (5849-5877).
+    private bool RunDoTReshaper()
+    {
+        const string Pg = "pilgrimage", Gt = "guardiantree", Tc = "twistedcavern", Bw = "brokenwoods", Ko = "kolyaban";
+        CoordinatedStoryStep[] steps =
+        {
+            StoryHunt(5849, Pg, ClassType.Farm, null, ("SpiderWing", "Spiderwing Captured", 4), ("Urstrix", "Urstrix Captured", 4)),
+            StoryKill(5850, Pg, "Ravenous Parasite"),
+            StoryKill(5851, Pg, "Extrikiti"),
+            StoryHunt(5852, Pg, ClassType.Farm, new[] { (5289, 1), (5288, 3) }, ("Extrikiti", "Tuft of Fur", 3), ("Extrikiti", "Lucky's Collar", 1)),
+            new(5853, Pg, "*", c =>
+            {
+                c.EnsureAccept(5853);
+                c.GetMapItem(5290, 6, Pg);
+                c.GetMapItem(5291, 1, Pg);
+                c.EnsureComplete(5853);
+            }, isCombat: false),
+            StoryHunt(5854, Pg, ClassType.Farm, new[] { (5292, 1) }, ("Ravenous Parasite", "Monsters Slain", 10)),
+            StoryKill(5855, Pg, "Lucky", ClassType.Solo),
+            StoryHunt(6276, Gt, ClassType.Farm, new[] { (5769, 5) }, ("Blossoming Treeant", "Treeant Cuttings", 5)),
+            new(6277, Gt, "*", () =>
+            {
+                Story.MapItemQuest(6277, Gt, 5776, 5);
+                Story.MapItemQuest(6277, Gt, 5770, 5);
+            }, isCombat: false),
+            StoryKill(6278, Gt, "Corrupted Zard"),
+            new(6279, Gt, "Seed Spitter", c =>
+            {
+                c.EnsureAccept(6279);
+                c.KillMonster(Gt, "r2a", "Bottom", "Seed Spitter", "Perfect Seed");
+                c.GetMapItem(5771, 1, Gt);
+                c.EnsureComplete(6279);
+            }),
+            StoryMapItem(6280, Gt, 5772),
+            StoryKill(6281, Gt, "Blossoming Treeant"),
+            StoryHunt(6282, Gt, ClassType.Farm, new[] { (5773, 1) }, ("Pollen Cloud", "Pollen Clouds Destroyed", 5)),
+            StoryCellHunt(6283, Gt, ClassType.Farm, ("r8", "Left", "Seed Spitter", "Life Energy", 8)),
+            StoryMapItem(6284, Gt, 5774),
+            StoryHunt(6285, Gt, ClassType.Farm, new[] { (5775, 2) }, ("Myconid", "Fungal Spores", 6)),
+            new(6286, Gt, "Terrane", c =>
+            {
+                c.EnsureAccept(6286);
+                c.KillMonster(Gt, "r12", "Left", "Terrane");
+                c.EnsureComplete(6286);
+            }, ClassType.Boss),
+            StoryHunt(5856, Tc, ClassType.Farm, new[] { (5293, 1) }, ("Extrikiti", "Extrikitis Slain", 8)),
+            StoryKill(5857, Tc, "Infesting Swarm"),
+            StoryHunt(5858, Tc, ClassType.Farm, null,
+                ("Fungal Lord", "Fungal Lord Slain", 6), ("Seed Stalker", "Seed Stalker Slain", 6), ("Seed Stalker", "Scrap of Brown Cloth", 1)),
+            StoryKill(5859, Tc, "Seed Stalker"),
+            StoryHunt(5860, Tc, ClassType.Farm, new[] { (5294, 1) }, ("SpiderWing", "Spiderwings Slain", 8)),
+            StoryMapItem(5861, Tc, 5295, 6),
+            StoryHunt(5862, Tc, ClassType.Farm, null, ("Urstrix", "Urstrix Slain", 6), ("Fungal Lord", "Fungal Lord Slain", 4)),
+            StoryKill(5863, Tc, "Wall of Vines"),
+            StoryKill(5864, Tc, "Lore Golem", ClassType.Solo),
+            StoryHunt(5866, Bw, ClassType.Farm, null, ("Urstrix", "Urstrix Dosed", 3), ("SpiderWing", "Spiderwing Dosed", 3)),
+            // Three maps: the step's map is only the room/cap reference, so no map probe.
+            new(5867, Bw, "*", c =>
+            {
+                c.EnsureAccept(5867);
+                c.HuntMonster("brightoak", "Hootbear", "Hootbear Feathers", 2);
+                c.HuntMonster(Bw, "Urstrix", "Urstrix Feathers", 2);
+                c.HuntMonster("pines", "LeatherWing", "LeatherWing Claws", 2);
+                c.HuntMonster(Bw, "SpiderWing", "SpiderWing Claws", 2);
+                c.EnsureComplete(5867);
+            }, skipMapVerify: true),
+            StoryHunt(5868, Bw, ClassType.Farm, new[] { (5296, 4), (5297, 4) }, ("Fungal Lord", "Fungal Lord Slime", 4)),
+            StoryKill(5869, Bw, "Extrikiti"),
+            StoryHunt(5870, Bw, ClassType.Farm, null, ("Urstrix", "Urstrix Dosed", 3), ("SpiderWing", "Spiderwing Dosed", 3)),
+            StoryHunt(5871, "charredpath", ClassType.Farm, null,
+                ("Ravenous Parasite", "Captured Parasite", 3), ("Plague Spreader", "Captured Plague Spreader", 3)),
+            new(5872, "arcangrove", "*", c =>
+            {
+                c.EnsureAccept(5872);
+                c.BuyItem("embersea", 1100, 1749, 25);
+                c.HuntMonster("arcangrove", "Seed Spitter", "Uncorrupted Spitter Seeds", 3);
+                c.HuntMonster("poisonforest", "Treeant", "Treeant Berries", 4);
+                c.EnsureComplete(5872);
+            }, skipMapVerify: true),
+            StoryKill(5873, Bw, "Hive"),
+            StoryHunt(5874, Ko, ClassType.Farm, null, ("Poisonous Darkblood", "Acolyte's Medallion", 4)),
+            StoryKill(5876, Ko, "Twisted Aria", ClassType.Solo),
+            StoryKill(5877, Ko, "Kolyaban", ClassType.Boss),
+        };
+        return RunCoordinatedStoryChain("STEP3B_DOT_RESHAPER", steps, isEnabled: () => !IsDoTQuestDone(7721));
+    }
+
+    // CoreToD.ShiftingPyramid: /whitehole 5166-5187.
+    private bool RunDoTShiftingPyramid()
+    {
+        const string Wh = "whitehole";
+        CoordinatedStoryStep[] steps =
+        {
+            StoryCellHunt(5166, Wh, ClassType.Farm, ("r2", "Left", "Vortex Mage", "Infinity Text Page", 8)),
+            StoryHunt(5167, Wh, ClassType.Farm, null, ("Vortex Naga", "Naga Slain", 3), ("Vortex Hawk", "Hawk Slain", 3)),
+            StoryHunt(5168, Wh, ClassType.Farm, null, ("Gate Goblin", "Balm Cartouche", 1)),
+            StoryHunt(5169, Wh, ClassType.Farm, null, ("Vortex Walker", "Scale Cartouche Fragment", 5)),
+            StoryHunt(5170, Wh, ClassType.Farm, null,
+                ("Dimensional Crystal", "Quartz", 3), ("Gate Goblin", "Lime", 2), ("Vortex Matter", "Natron", 1)),
+            StoryMapItem(5171, Wh, 4539),
+            StoryCellHunt(5172, Wh, ClassType.Farm,
+                ("r3", "Left", "Dimensional Crystal", "Quartz", 4), ("r6", "Left", "Gate Goblin", "Lime", 1), ("r10", "Left", "Vortex Matter", "Ash", 3)),
+            new(5173, Wh, "*", () =>
+            {
+                Story.MapItemQuest(5173, Wh, 4540, 4);
+                Story.MapItemQuest(5173, Wh, 4542);
+            }, isCombat: false),
+            StoryHunt(5174, Wh, ClassType.Farm, null, ("Vortex Hawk", "Feather of Ma'at", 1)),
+            StoryHunt(5175, Wh, ClassType.Solo, null, ("Hand of Ma'at", "Judgement Passed", 1)),
+            StoryHunt(5176, Wh, ClassType.Farm, null, ("Vortex Mage", "Scroll Cartouche", 1)),
+            StoryMapItem(5177, Wh, 4541, 4),
+            StoryHunt(5178, Wh, ClassType.Farm, null, ("Vortex Naga", "Cartouche Fragment", 6)),
+            StoryMapItem(5179, Wh, 4543),
+            StoryHunt(5180, Wh, ClassType.Farm, null, ("Vortex Crystal", "Natron", 5)),
+            StoryHunt(5181, Wh, ClassType.Solo, null, ("Vortex Guardian", "Guardian Slain", 1)),
+            StoryHunt(5182, Wh, ClassType.Farm, null,
+                ("Dimensional Crystal", "Quartz", 2), ("Gate Goblin", "Lime", 4), ("Vortex Matter", "Ash", 1)),
+            StoryMapItem(5183, Wh, 4544),
+            StoryHunt(5184, Wh, ClassType.Farm, null,
+                ("Dimensional Crystal", "Sun Cartouche", 1), ("Dimensional Crystal", "Sky Cartouche", 1),
+                ("Vortex Matter", "Star Cartouche", 1), ("Vortex Crystal", "Moon Cartouche", 1)),
+            StoryMapItem(5185, Wh, 4545, 4),
+            StoryHunt(5186, Wh, ClassType.Solo, null, ("Mehensi Serpent", "Mehen Slain", 1)),
+            StoryMapItem(5187, Wh, 4546),
+        };
+        return RunCoordinatedStoryChain("STEP3B_DOT_PYRAMID", steps, isEnabled: () => !IsDoTQuestDone(7721));
+    }
+
+    // CoreSummer.Collector: Terrarium, Prehistoric, Future (1293-1348).
+    private bool RunDoTCollector()
+    {
+        const string Te = "terrarium", Pr = "prehistoric", Fu = "future";
+        CoordinatedStoryStep[] steps =
+        {
+            StoryMapItem(1293, Te, 586),
+            StoryKill(1294, Te, "Dustbunny of Doom"),
+            StoryMapItem(1295, Te, 587, 10),
+            StoryMapItem(1296, Te, 588, 12),
+            StoryKill(1297, Te, "Death on Wings"),
+            StoryMapItems(1298, Te, 589, 590, 591, 592, 593),
+            StoryMapItems(1299, Te, 593, 594, 595, 596, 604),
+            StoryKill(1300, Te, "Death on Wings"),
+            StoryHunt(1308, Te, ClassType.Farm, null,
+                ("Doppleganger Of Fred", "Doppelganger Demolished!", 1), ("Doppleganger of Will", "Doppelganger Destroyed!", 1)),
+            StoryMapItem(1309, Te, 604),
+            StoryKill(1339, Pr, "Gigantosaurus", ClassType.Solo),
+            StoryMapItem(1340, Pr, 630, 11),
+            StoryKill(1341, Pr, "Gigantosaurus", ClassType.Solo),
+            StoryMapItem(1342, Pr, 631, 4),
+            StoryKill(1343, Pr, "Mother TerrorDOOMKill", ClassType.Solo),
+            StoryKill(1344, Fu, "Alien Dino"),
+            StoryMapItem(1345, Fu, 632, 2),
+            StoryMapItem(1346, Fu, 633, 7),
+            StoryHunt(1347, Fu, ClassType.Farm, null,
+                ("Red-Eyed Alien", "Small Fragment Acquired", 5), ("Red-Eyed Alien", "Medium Piece Acquired", 5)),
+            StoryHunt(1348, Fu, ClassType.Solo, null, ("The Collector", "Collector Vanquished", 1)),
+        };
+        return RunCoordinatedStoryChain("STEP3B_DOT_COLLECTOR", steps, isEnabled: () => !IsDoTQuestDone(7721));
+    }
+
+    // 7722 Dragon's Will
+    private bool RunDoT7722()
+    {
+        const int Q = 7722;
+        return RunDoTLevel(Q, 65)
+            && RunDoTHunt(Q, "SLIME", "moonlab", "Slime Mold", "Unyielding Slime", 300, ClassType.Farm)
+            && RunDoTHunt(Q, "VOID_DRAGON", "bosschallenge", "Mutated Void Dragon", "Omnipotent Cells", 20)
+            // The official dodge class is only needed solo; the full Army composition kills it. A rank 10
+            // Chaos Slayer (any variant) is still worn when owned, as CoreBots.KillArchFiendDragonLord does.
+            && RunDoTHunt(Q, "ARCHFIEND_DRAGONLORD", "underlair", "ArchFiend DragonLord", "Dragon's Plasma", 20,
+                beforeHunt: _ => TryEquipRank10ChaosSlayer())
+            && RunDoTHunt(Q, "CHAOS_KRAKEN", "chaoskraken", "Chaos Kraken", "Chaotic Invertebrae", 20)
+            && RunDoTHunt(Q, "DREAD_FANG", "towerofdoom9", "Dread Fang", "Cryostatic Essence", 20,
+                beforeHunt: _ => Bot.Quests.UpdateQuest(9, 159))
+            && RunDoTHunt(Q, "ULTRA_CHAOS_DRAGON", "castleroof", "Ultra Chaos Dragon", "Salvaged Chaos Dragon Biomass", 20)
+            && RunDoTTurnIn(Q, true, "Dragon of Time Reaper", "Dragon of Time WingBlade");
+    }
+
+    // 7723 Burning Fates
+    private bool RunDoT7723()
+    {
+        const int Q = 7723;
+        return RunDoTLevel(Q, 70)
+            && RunDoTHunt(Q, "FIRE_IMP", "volcano", "Fire Imp", "Fire Essence", 3000, ClassType.Farm, "r10", "Left")
+            && RunDoTHunt(Q, "AKRILOTH", "charredplains", "Akriloth", "Akriloth's Flametongue", 100)
+            && RunDoTHunt(Q, "ULTRA_PHEDRA", "ultraphedra", "Ultra Phedra", "Immortal Embers", 50)
+            && RunDoTHunt(Q, "REAPER", "thevoid", "Reaper", "Ashes from the Void Realm", 50)
+            && RunDoTTurnIn(Q, true, "Ascended Dragon of Time");
+    }
+
+    // 7724 Hero's Heartbeat (rewards the Dragon of Time class)
+    private bool RunDoT7724()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 7724;
+        return RunDoTLevel(Q, 75)
+            && RunSoloOkStep("STEP3B_DOT_7724_BLADE_OF_AWE",
+                () => IsDoTQuestDone(Q) || core.CheckInventory("Blade of Awe"),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    Farm.BladeofAweREP(6, true);
+                })
+            && RunDoTMysteriousEgg()
+            && RunDoTFight(Q, "CONQUERED_PAST", "chaoslord", "*", ClassType.Boss,
+                () => core.CheckInventory("Conquered Past"),
+                () =>
+                {
+                    core.AddDrop("Conquered Past");
+                    core.EnsureAccept(Q);
+                    int chaosProgress = Bot.Flash.CallGameFunction<int>("world.getQuestValue", 182);
+                    try
+                    {
+                        Bot.Quests.UpdateQuest(3880);
+                        core.KillMonster("chaoslord", "r2", "Left", "*", "Conquered Past", isTemp: false);
+                    }
+                    finally
+                    {
+                        Bot.Quests.UpdateQuest(chaosProgress, 182);
+                    }
+                })
+            && RunDoTHunt(Q, "SLUGBUTTER", "towerofdoom10", "Slugbutter", "Slugbutter Trophy", 100,
+                beforeHunt: _ => Bot.Quests.UpdateQuest(10, 159))
+            // Official script uses the dodge class only because it solos; the full Army composition kills it.
+            && RunDoTHunt(Q, "ICEWING", "icewing", "Warlord Icewing", "Icewing's Laurel", 30)
+            && RunDoTTurnIn(Q, true, "Ascended Dragon of Time Morph", "Ascended Dragon of Time Wings");
+    }
+
+    // MysteriousEgg.GetMysteriousEgg: the seven keys of the Deadly Dragons, then 6171.
+    private bool RunDoTMysteriousEgg()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int EggQuest = 6171;
+        bool Needed() => !IsDoTQuestDone(7724) && !core.CheckInventory("Mysterious Egg");
+
+        bool Key(string step, string map, string monster, string key, string? cell = null, string? pad = null, Action<CoreBots>? before = null) =>
+            RunCoordinatedHuntStep($"STEP3B_DOT_EGG_{step}", EggQuest, map, monster, key, 1, isTemp: false,
+                role: ClassType.Boss, cell: cell, pad: pad, checkBankAlso: false, beforeHunt: before, isEnabled: Needed);
+
+        return Key("PRIDE", "pride", "Valsarian", "Key of Pride", "r13", "Left")
+            && Key("GLUTTONY", "gluttony", "Deflated Glutus", "Key of Gluttony", "Enter2", "Top")
+            && Key("GREED", "greed", "Goregold", "Key of Greed", "r16", "Left")
+            && RunDoTSlothKey(Needed, EggQuest)
+            && Key("LUST", "lust", "Lascivia", "Key of Lust")
+            && Key("ENVY", "maloth", "Maloth", "Key of Envy", before: _ => Bot.Quests.UpdateQuest(6000))
+            && Key("WRATH", "wrath", "Gorgorath", "Key of Wrath")
+            && RunCoordinatedTurnInStep("STEP3B_DOT_EGG_TURNIN",
+                () => !Needed(),
+                () => !Needed(),
+                () =>
+                {
+                    UnbankIfOwned("Key of Pride", "Key of Gluttony", "Key of Greed", "Key of Sloth", "Key of Lust", "Key of Envy", "Key of Wrath");
+                    core.AddDrop("Mysterious Egg");
+                    core.EnsureAccept(EggQuest);
+                    core.EnsureComplete(EggQuest, 42497);
+                    Bot.Wait.ForPickup("Mysterious Egg");
+                });
+    }
+    // /sloth is quarantined: no one passes the gate without a Hazmat Suit (wiki, Lim's quest
+    // "Protective Gear Required"). Core7DD.HazMatSuit gets the temp suit (quest 5944) and equips it
+    // by packet, so every account (helpers too) takes one before the Phlegnn fight.
+    private bool RunDoTSlothKey(Func<bool> eggNeeded, int eggQuest)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool HasKey() => !eggNeeded() || core.CheckInventory("Key of Sloth");
+
+        if (Army.AllPlayersSatisfy("STEP3B_DOT_EGG_SLOTH_ALL_HAVE", HasKey))
+            return !Bot.ShouldExit;
+
+        return RunSoloOkStep("STEP3B_DOT_EGG_SLOTH_HAZMAT",
+                () => Bot.TempInv.Contains(40710),
+                () => DD.HazMatSuit())
+            && RunCoordinatedCombatStep("STEP3B_DOT_EGG_SLOTH",
+                HasKey,
+                HasKey,
+                "Phlegnn",
+                ClassType.Boss,
+                () =>
+                {
+                    core.AddDrop("Key of Sloth");
+                    core.EnsureAccept(eggQuest);
+                    DD.HazMatSuit();
+                    core.HuntMonster("sloth", "Phlegnn", "Key of Sloth", isTemp: false);
+                },
+                targetMap: "sloth",
+                beforeHelp: () => DD.HazMatSuit());
+    }
+
+    // CoreBots.KillArchFiendDragonLord prefers a rank 10 Chaos Slayer (any variant) for this boss.
+    private void TryEquipRank10ChaosSlayer()
+    {
+        InventoryItem? chaosSlayer = Bot.Inventory?.Items.FirstOrDefault(i =>
+            i != null
+            && i.Category == ItemCategory.Class
+            && i.Name?.StartsWith("Chaos Slayer", StringComparison.OrdinalIgnoreCase) == true
+            && i.Quantity >= Rank10ClassPoints
+        );
+        if (chaosSlayer == null)
+            return;
+
+        if (!string.Equals(Bot.Player.CurrentClass?.Name, chaosSlayer.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            LeaveCombatRoomForEquipmentChange();
+            if (!EquipClassById(chaosSlayer.Name))
+                return;
+        }
+
+        EnsureCombatEnhancementReady(chaosSlayer.Name, allowFullGearEnhance: true);
+        Army.StartClassSkills(chaosSlayer.Name);
+    }
+    #endregion Step 3B: Dragon of Time chain (coordinated)
 
     private bool RunStep3BArchFiend()
     {
@@ -16102,6 +16861,62 @@ public class ArmyFarmerJoeDoAll
         public bool SkipMapVerify { get; }
     }
 
+    // Builders for official story chains rewritten as coordinated steps (same calls as the
+    // official script, one quest per step). Hunts default to temp items, like CoreBots.HuntMonster.
+    private static CoordinatedStoryStep StoryKill(int questId, string map, string monster, ClassType role = ClassType.Farm) =>
+        new(questId, map, monster, () => Story.KillQuest(questId, map, monster), role);
+
+    private static CoordinatedStoryStep StoryMapItem(int questId, string map, int mapItemId, int amount = 1) =>
+        new(questId, map, "*", () => Story.MapItemQuest(questId, map, mapItemId, amount), isCombat: false);
+
+    private static CoordinatedStoryStep StoryMapItems(int questId, string map, params int[] mapItemIds) =>
+        new(questId, map, "*", () => Story.MapItemQuest(questId, map, mapItemIds), isCombat: false);
+
+    // Accept, optional map items, hunts in order, turn in.
+    private static CoordinatedStoryStep StoryHunt(
+        int questId,
+        string map,
+        ClassType role,
+        (int Id, int Quant)[]? mapItems,
+        params (string Monster, string Item, int Quant)[] hunts
+    ) =>
+        new(
+            questId,
+            map,
+            hunts.Select(h => h.Monster).Distinct().Count() == 1 ? hunts[0].Monster : "*",
+            core =>
+            {
+                core.EnsureAccept(questId);
+                foreach ((int id, int quant) in mapItems ?? Array.Empty<(int, int)>())
+                    core.GetMapItem(id, quant, map);
+                foreach ((string monster, string item, int quant) in hunts)
+                    core.HuntMonster(map, monster, item, quant);
+                core.EnsureComplete(questId);
+            },
+            role
+        );
+
+    // Same as StoryHunt, but each hunt is a KillMonster in a fixed cell (all accounts jump there together).
+    private static CoordinatedStoryStep StoryCellHunt(
+        int questId,
+        string map,
+        ClassType role,
+        params (string Cell, string Pad, string Monster, string Item, int Quant)[] hunts
+    ) =>
+        new(
+            questId,
+            map,
+            hunts.Select(h => h.Monster).Distinct().Count() == 1 ? hunts[0].Monster : "*",
+            core =>
+            {
+                core.EnsureAccept(questId);
+                foreach ((string cell, string pad, string monster, string item, int quant) in hunts)
+                    core.KillMonster(map, cell, pad, monster, item, quant);
+                core.EnsureComplete(questId);
+            },
+            role
+        );
+
     private Quest? TryLoadQuest(int questId)
     {
         CoreBots core = CoreBots.Instance;
@@ -16419,7 +17234,8 @@ public class ArmyFarmerJoeDoAll
         ClassType role,
         Action work,
         int softRetryLimit = 2,
-        string? targetMap = null
+        string? targetMap = null,
+        Action? beforeHelp = null
     )
     {
         int attempts = 0;
@@ -16477,6 +17293,7 @@ public class ArmyFarmerJoeDoAll
                     if (autoDetectCap)
                         ApplyEffectiveSubgroupRoomSettings(objectiveName, 0);
 
+                    beforeHelp?.Invoke();
                     Army.CoordinateFollowAndCombat(
                         targetPlayerName,
                         helpMonster,

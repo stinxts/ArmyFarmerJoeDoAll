@@ -1032,7 +1032,7 @@ public class CoreArmyFJ
     public int WorkStallMinutes { get; set; } = 3;
     public int OffMapRecoverySeconds { get; set; } = 20;
 
-    // Slowest real kill seen: Trigoras Phase 2 took 16 min solo (P2, 2026-11-30); 25 leaves margin.
+    // Slowest real fight seen: P2 needed 16 min solo for its 3 Trigoras Phase 2 drops (2026-11-30); 25 leaves margin.
     public int MaxFightWithoutRewardMinutes { get; set; } = 25;
 
     // Escalation of one stall streak: relog at nudge 3 (~9 min), script restart at nudge 5 (~15 min).
@@ -1872,8 +1872,6 @@ public class CoreArmyFJ
         "finalshowdown",
         "herotournament",
         "infernalarena",
-        // DoT memory map: every Army room tried held exactly one account (95962..95976, 2026-11-30).
-        "kingcoal",
         "malgor",
         "nothing",
         "ravenscar",
