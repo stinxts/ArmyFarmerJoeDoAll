@@ -497,6 +497,40 @@ public class ArmyFarmerJoeDoAll
     private int _roomBeforeOverflow;
     private int _lastRejectedRoom;
     private int _lastOverflowTick;
+    private int _emptyOverflowStep;
+    private readonly HashSet<int> _triedTeamRooms = new();
+
+    // A full planned room used to send the account to an EMPTY overflow room, where it farmed
+    // alone while the rest of the Army fought together (P7, 2026-11-29). Teammates' rooms come
+    // first (fewest Army members first); an empty overflow room is the last resort.
+    private int? PickTeamRoomWithTeammates(int fullRoomIndex)
+    {
+        List<int> rooms;
+        Func<int, int> membersOf;
+        if (Army.HasActiveRoomLayout)
+        {
+            rooms = Enumerable.Range(1, Army.ArmyPlayerCount).Select(p => Army.GetLayoutRoom(p)).Where(r => r >= 0).Distinct().ToList();
+            membersOf = r => Army.GetLayoutRoomMembers(r).Count;
+        }
+        else if (_activeSubgroupMaxPlayers > 0 && Army.ArmyPlayerCount > _activeSubgroupMaxPlayers)
+        {
+            int count = Army.ArmyPlayerCount;
+            int cap = _activeSubgroupMaxPlayers;
+            rooms = Enumerable.Range(1, count).Select(p => CoreArmyFJ.GetSubgroupIndex(p, count, cap)).Distinct().ToList();
+            membersOf = r => Enumerable.Range(1, count).Count(p => CoreArmyFJ.GetSubgroupIndex(p, count, cap) == r);
+        }
+        else
+        {
+            return null;
+        }
+
+        _triedTeamRooms.Add(fullRoomIndex);
+        int pick = rooms.Where(r => !_triedTeamRooms.Contains(r)).OrderBy(membersOf).ThenBy(r => r).DefaultIfEmpty(-1).First();
+        if (pick < 0)
+            return null;
+        _triedTeamRooms.Add(pick);
+        return pick;
+    }
 
     // One join can produce more than one "is full" warning (CoreBots.Join retries while the first
     // answer is still in flight). Counting every warning skipped a room (95962 -> 95972 -> 95973).
@@ -519,6 +553,8 @@ public class ArmyFarmerJoeDoAll
     {
         bool hadOverflow = _roomOverflowStep > 0;
         _roomOverflowStep = 0;
+        _emptyOverflowStep = 0;
+        _triedTeamRooms.Clear();
         _roomBeforeOverflow = 0;
         _lastRejectedRoom = 0;
         _lastOverflowTick = 0;
@@ -609,9 +645,17 @@ public class ArmyFarmerJoeDoAll
             )
                 return;
 
-            int? overflowRoom = ComputeArmyRoomNumber(RoomOverflowBaseOffset + _roomOverflowStep);
+            int fullRoomIndex = _roomOverflowStep == 0 ? GetSubgroupRoomIndex(_activeSubgroupMaxPlayers) : -1;
+            if (_roomOverflowStep == 0)
+                _triedTeamRooms.Clear();
+            int? teamRoomIndex = PickTeamRoomWithTeammates(fullRoomIndex);
+            int? overflowRoom = teamRoomIndex != null
+                ? ComputeArmyRoomNumber(teamRoomIndex.Value)
+                : ComputeArmyRoomNumber(RoomOverflowBaseOffset + _emptyOverflowStep);
             if (overflowRoom == null)
                 return;
+            if (teamRoomIndex == null)
+                _emptyOverflowStep++;
 
             // Teammates inside the full room learn the map cap from this report.
             Army.ReportRoomFull(previousRoom);
@@ -625,7 +669,9 @@ public class ArmyFarmerJoeDoAll
             // Helpers cannot /goto into this room: publish it so they join "{map}-{room}" directly.
             Army.PublishOverflowRoom(overflowRoom.Value);
             core.Logger(
-                $"Room {previousRoom} is full; retrying in overflow room {overflowRoom.Value}. "
+                (teamRoomIndex != null
+                    ? $"Room {previousRoom} is full; joining teammates' room {overflowRoom.Value} instead of an empty overflow room. "
+                    : $"Room {previousRoom} is full and so are the teammates' rooms; retrying in overflow room {overflowRoom.Value}. ")
                     + $"Map='{Bot.Map?.Name ?? "?"}', raw: {ShortenWarning(text)}"
             );
         }
@@ -2169,6 +2215,8 @@ public class ArmyFarmerJoeDoAll
 
                     SetClass(ClassType.Solo);
                     core.EnsureAccept(8828);
+                    if (!Army.TryJoinWorkMap("escherion"))
+                        return;
                     core.KillEscherion("1st Lord Of Chaos Staff");
                 },
                 (targetPlayerNumber, targetPlayerName) =>
@@ -2193,6 +2241,8 @@ public class ArmyFarmerJoeDoAll
 
                     SetClass(ClassType.Solo);
                     core.EnsureAccept(8828);
+                    if (!Army.TryJoinWorkMap("stalagbite"))
+                        return;
                     core.KillVath("Chaos Dragonlord Axe");
                 },
                 (targetPlayerNumber, targetPlayerName) =>
@@ -2217,6 +2267,8 @@ public class ArmyFarmerJoeDoAll
 
                     SetClass(ClassType.Solo);
                     core.EnsureAccept(8828);
+                    if (!Army.TryJoinWorkMap("kitsune"))
+                        return;
                     core.KillKitsune("Hanzamune Dragon Koi Blade");
                 },
                 (targetPlayerNumber, targetPlayerName) =>
@@ -12586,7 +12638,11 @@ public class ArmyFarmerJoeDoAll
 
     private bool RunStep3AFrostSpiritReaver(CoreBots core)
     {
-        bool HasFSR() => core.CheckInventory("Frost SpiritReaver", 1, toInv: false);
+        // By class ID: "Frost SpiritReaver" is also the name of a cosmetic armor (58168, itemGroup "co").
+        // core.CheckInventory("Frost SpiritReaver") matched that cosmetic (Inventory or Bank), so accounts
+        // without the class skipped FSR_GET and then spun FSR_RANK_10 forever ("not in inventory").
+        const int FSRClassId = 59178;
+        bool HasFSR() => HasClassInInventory(FSRClassId);
         bool HasRank10FSR() => HasRank10Class("Frost SpiritReaver");
         bool HasFrostSigilSource() =>
             core.CheckInventory(25464, 1, toInv: false)
@@ -12724,6 +12780,8 @@ public class ArmyFarmerJoeDoAll
                         return;
                     core.EnsureAccept(8738);
                     SetClass(ClassType.Solo);
+                    if (!Army.TryJoinWorkMap("escherion"))
+                        return;
                     core.KillEscherion("1st Lord Of Chaos Helm");
                 },
                 (targetPlayerNumber, targetPlayerName) =>
@@ -12742,6 +12800,8 @@ public class ArmyFarmerJoeDoAll
                         return;
                     core.EnsureAccept(8738);
                     SetClass(ClassType.Solo);
+                    if (!Army.TryJoinWorkMap("stalagbite"))
+                        return;
                     core.KillVath("Chaos Dragonlord Helm");
                 },
                 (targetPlayerNumber, targetPlayerName) =>
@@ -12760,6 +12820,8 @@ public class ArmyFarmerJoeDoAll
                         return;
                     core.EnsureAccept(8738);
                     SetClass(ClassType.Solo);
+                    if (!Army.TryJoinWorkMap("kitsune"))
+                        return;
                     core.KillKitsune("Chaos Shogun Helmet");
                 },
                 (targetPlayerNumber, targetPlayerName) =>
@@ -13386,7 +13448,8 @@ public class ArmyFarmerJoeDoAll
     private bool RunStep3BYamiNoRonin()
     {
         CoreBots core = CoreBots.Instance;
-        bool HasYnR() => core.CheckInventory("Yami no Ronin", 1, toInv: false);
+        // By class ID (as CoreYnR): "Yami no Ronin" is also a cosmetic armor (53863) that a name check matches.
+        bool HasYnR() => HasClassInInventory(53841);
 
         bool allLegion = Army.AllPlayersSatisfy(
             "YNR_FAIL_TO_THE_KING_793",
@@ -14615,6 +14678,11 @@ public class ArmyFarmerJoeDoAll
             if (_syncedClassType != effectiveType)
             {
                 LeaveCombatRoomForEquipmentChange();
+                if (!Army.EnsureOutOfCombatForEquip($"{effectiveType} class"))
+                {
+                    Army.EnsureSkillRotationActive();
+                    return;
+                }
                 core.EquipClass(effectiveType);
                 Army.StartClassSkills(Bot.Player.CurrentClass?.Name);
                 _syncedClassType = effectiveType;
@@ -14629,7 +14697,23 @@ public class ArmyFarmerJoeDoAll
         if (HasClassInInventory(desiredClass))
         {
             LeaveCombatRoomForEquipmentChange();
+            // _syncedClassType stays unchanged on a skip, so the next SetClass retries the equip.
+            if (!Army.EnsureOutOfCombatForEquip($"class '{desiredClass}'"))
+            {
+                if (!Bot.Skills.TimerRunning && !string.IsNullOrWhiteSpace(currentClass))
+                    Army.StartClassSkills(currentClass);
+                return;
+            }
             EnsureCombatEnhancementReady(desiredClass, allowFullGearEnhance: false);
+            // By ID first: core.EquipClass alone loops forever on a class whose name is shared
+            // with another item (see EquipClassById). Once the class is worn, EquipClass is a no-op
+            // equip that only starts the skills.
+            if (!EquipClassById(desiredClass))
+            {
+                if (!Bot.Skills.TimerRunning && !string.IsNullOrWhiteSpace(currentClass))
+                    Army.StartClassSkills(currentClass);
+                return;
+            }
             core.EquipClass(effectiveType);
             Army.StartClassSkills(Bot.Player.CurrentClass?.Name ?? desiredClass);
             _syncedClassType = effectiveType;
@@ -14886,8 +14970,7 @@ public class ArmyFarmerJoeDoAll
         {
             LeaveCombatRoomForEquipmentChange();
             EnhanceClassForArmyRespectingGearPolicy(className, allowFullGearEnhance: !preserveGear);
-            CoreBots.Instance.Equip(className);
-            Bot.Wait.ForTrue(() => Bot.Inventory.IsEquipped(className), 20);
+            EquipClassById(className);
         }
 
         _syncedClassType = ClassType.None;
@@ -15693,6 +15776,8 @@ public class ArmyFarmerJoeDoAll
 
         CoreBots core = CoreBots.Instance;
         LeaveCombatRoomForEquipmentChange();
+        if (!Army.EnsureOutOfCombatForEquip("boost gear"))
+            return;
 
         int[] bankIds = swaps
             .Where(item => !Bot.Inventory!.Contains(item.ID))
@@ -15858,6 +15943,34 @@ public class ArmyFarmerJoeDoAll
             item.Category == ItemCategory.Class
             && item.Name?.Trim().Equals(className.Trim(), StringComparison.OrdinalIgnoreCase) == true
         ) == true;
+
+    // Classes are equipped by item ID. "Frost SpiritReaver" (and "Yami no Ronin") is also the name
+    // of a cosmetic armor: CoreBots.Equip(name) picks the armor, IsEquipped(name) then answers true,
+    // and EquipClass's `while (class != wanted) { JumpWait(); Equip(name); }` spun forever with no
+    // log. P5 (room seat 0, DPS pool -> FSR) froze in STEP3A_PRAXIS_DS_TOKENS prep: no equip, no
+    // join, a manual /join changed nothing, and the whole Army waited at READY (2026-11-29/30).
+    private bool EquipClassById(string className)
+    {
+        InventoryItem? classItem = Bot.Inventory?.Items.FirstOrDefault(i =>
+            i != null
+            && i.Category == ItemCategory.Class
+            && i.Name?.Trim().Equals(className.Trim(), StringComparison.OrdinalIgnoreCase) == true
+        );
+        if (classItem == null)
+            return false;
+
+        if (!Bot.Inventory!.IsEquipped(classItem.ID))
+        {
+            CoreBots.Instance.Equip(classItem.ID);
+            Bot.Wait.ForTrue(() => Bot.Inventory.IsEquipped(classItem.ID), 20);
+        }
+
+        if (Bot.Inventory.IsEquipped(classItem.ID))
+            return true;
+
+        CoreBots.Instance.Logger($"Could not equip class '{className}' (ID {classItem.ID}); keeping '{Bot.Player.CurrentClass?.Name}'.");
+        return false;
+    }
 
     private bool HasClassInInventory(int itemId) =>
         itemId > 0
@@ -17324,8 +17437,19 @@ public class ArmyFarmerJoeDoAll
     {
         for (int questId = 7156; questId <= 7165; questId++)
         {
-            if (!core.isCompletedBefore(questId))
-                return questId;
+            if (core.isCompletedBefore(questId))
+                continue;
+
+            // The chain unlocks one quest per day: if the previous one was turned in today (AFJ,
+            // 0DoAllDailies or manually), this one is not available yet. Farming its items would
+            // only waste time since the turn-in step already refuses an unavailable quest.
+            if (!CanRunPeriodicQuest(questId, requireAvailable: true))
+            {
+                core.Logger($"Daily: Lord of Order [{questId}/7165] not available yet today (previous part already turned in), skipping.");
+                return 0;
+            }
+
+            return questId;
         }
         return 0;
     }
@@ -18013,6 +18137,8 @@ public class ArmyFarmerJoeDoAll
                 {
                     core.AddDrop("Hanzamune Dragon Koi Blade");
                     core.EnsureAccept(7160);
+                    if (!Army.TryJoinWorkMap("kitsune"))
+                        return;
                     core.KillKitsune("Hanzamune Dragon Koi Blade");
                 },
                 targetMap: "kitsune"

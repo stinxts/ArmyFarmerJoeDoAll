@@ -420,6 +420,7 @@ public class CoreArmyFJ
                 WarnAboutStaleArmyPlayers(armyPlayers.Where(player => !tokens.ContainsKey(player)));
             }
 
+            KeepIdleClientAwake();
             Bot.Sleep(ArmyPollDelay);
         }
 
@@ -441,6 +442,7 @@ public class CoreArmyFJ
                 || string.Equals(sessionId, armyIgnoredSessionId, StringComparison.Ordinal)
             )
             {
+                KeepIdleClientAwake();
                 Bot.Sleep(ArmyPollDelay);
                 continue;
             }
@@ -482,6 +484,7 @@ public class CoreArmyFJ
                 WarnAboutStaleArmyPlayers(new[] { armyPlayers[0] });
             }
 
+            KeepIdleClientAwake();
             Bot.Sleep(ArmyPollDelay);
         }
 
@@ -918,6 +921,7 @@ public class CoreArmyFJ
                     loggedRoomWaitMode = false;
                     actAsSupportHelper = false;
                     help(0, string.Empty);
+                    KeepIdleClientAwake();
                 }
                 else
                 {
@@ -938,6 +942,7 @@ public class CoreArmyFJ
                             );
                             loggedHelperSleepMode = true;
                         }
+                        KeepIdleClientAwake();
                         Bot.Sleep(1000);
                     }
                     else
@@ -1015,7 +1020,8 @@ public class CoreArmyFJ
     // map every nudge is a full re-entry (/whitemap, then the objective map): a frozen client
     // only recovers with a real map change. Without one, odd nudges jump to Enter (the farm
     // loops jump back to their target cell) and even nudges rejoin the current map.
-    // From the 3rd nudge a "still stuck" warning is logged.
+    // From the 3rd nudge a "still stuck" warning is logged. Escalation per stall streak: the 3rd
+    // nudge is a relog, the 5th restarts the script (a blocked doWork only ends with ShouldExit).
     // A real fight always changes monster HP, so bosses are never nudged.
     // Fast path: the usual manual unstick is "/join house". The farm loops join their map only
     // once, so the account then idled in the house forever; now, after OffMapRecoverySeconds
@@ -1025,11 +1031,23 @@ public class CoreArmyFJ
     public int WorkStallMinutes { get; set; } = 3;
     public int OffMapRecoverySeconds { get; set; } = 20;
 
+    // Escalation of one stall streak: relog at nudge 3 (~9 min), script restart at nudge 5 (~15 min).
+    public int StallRelogAfterNudges { get; set; } = 3;
+    public int StallRestartAfterNudges { get; set; } = 5;
+
+    // Signature changes this soon after a recovery come from the recovery itself, not from the work.
+    public int StallRecoveryGraceSeconds { get; set; } = 60;
+    private DateTime lastStallRecoveryAt = DateTime.MinValue;
+
     // Lonely overflow: a "room is full" answer moved this account into an overflow room that no
     // teammate shares (e.g. everyone was still working, so no helper follows it there). After
-    // LonelyOverflowSeconds the account retries its planned room once per work attempt; if that
-    // room really is full the room-full listener sends it to the overflow room again.
+    // LonelyOverflowSeconds the account retries its planned room; if that room really is full the
+    // room-full listener sends it to the overflow room again. One retry per work attempt left the
+    // account farming alone for the rest of the objective whenever that retry hit a still-full
+    // room, so it retries every LonelyOverflowRetrySeconds while alone, up to LonelyOverflowMaxRetries.
     public int LonelyOverflowSeconds { get; set; } = 15;
+    public int LonelyOverflowRetrySeconds { get; set; } = 60;
+    public int LonelyOverflowMaxRetries { get; set; } = 3;
 
     /// <summary>Planned room before the overflow move (0 = not in overflow). Set by the script.</summary>
     public Func<int>? PlannedRoomBeforeOverflow { get; set; }
@@ -1101,15 +1119,31 @@ public class CoreArmyFJ
         DateTime lastProgress = DateTime.UtcNow;
         DateTime? strandedSince = null;
         DateTime? lonelyOverflowSince = null;
-        bool lonelyOverflowRetried = false;
+        int lonelyOverflowRetries = 0;
         DateTime? maplessSince = null;
         int maplessRelogs = 0;
         int nudges = 0;
+        bool stallRelogDone = false;
 
         while (!token.IsCancellationRequested && !Bot.ShouldExit)
         {
             if (token.WaitHandle.WaitOne(5000))
                 return;
+
+            // The Army moved on without this account: playerOne re-created the session (a teammate
+            // restarted and asked to rejoin). The farm loop inside doWork never reads the sync file,
+            // so P7 kept hunting Ektorax alone for 6+ min while P1-P5 waited for it in the new
+            // session (STEP3A_PRAXIS_DRAGON_ROGUE, 2026-11-29). Only a script restart ends doWork;
+            // the restarted account joins the new session before playerOne starts it.
+            if (ArmySessionWasRecreated())
+            {
+                Core.Logger(
+                    $"Army objective {objectiveName}: the Army session was re-created while this account was working; restarting the script to rejoin.",
+                    "StallGuard"
+                );
+                RequestStallScriptRestart(objectiveName);
+                return;
+            }
 
             string signature = ReadWorkProgressSignature();
             bool progressed = signature != lastSignature;
@@ -1117,7 +1151,13 @@ public class CoreArmyFJ
             {
                 lastSignature = signature;
                 lastProgress = DateTime.UtcNow;
-                nudges = 0;
+                // A recovery's own map change / relog changes the signature (cell monsters, inventory
+                // reload); only a change outside that window is real progress and ends the escalation.
+                if (DateTime.UtcNow - lastStallRecoveryAt >= TimeSpan.FromSeconds(Math.Max(5, StallRecoveryGraceSeconds)))
+                {
+                    nudges = 0;
+                    stallRelogDone = false;
+                }
             }
 
             string? currentMap = ReadCurrentMapKey();
@@ -1179,21 +1219,28 @@ public class CoreArmyFJ
                 maplessSince = null;
             }
 
-            if (objectiveMap != null && !lonelyOverflowRetried && IsInLonelyOverflowRoom(currentMap, objectiveMap))
+            if (
+                objectiveMap != null
+                && lonelyOverflowRetries < Math.Max(1, LonelyOverflowMaxRetries)
+                && IsInLonelyOverflowRoom(currentMap, objectiveMap)
+            )
             {
                 lonelyOverflowSince ??= DateTime.UtcNow;
-                if (DateTime.UtcNow - lonelyOverflowSince.Value >= TimeSpan.FromSeconds(Math.Max(5, LonelyOverflowSeconds)))
+                int lonelyWaitSeconds = lonelyOverflowRetries == 0
+                    ? Math.Max(5, LonelyOverflowSeconds)
+                    : Math.Max(15, LonelyOverflowRetrySeconds);
+                if (DateTime.UtcNow - lonelyOverflowSince.Value >= TimeSpan.FromSeconds(lonelyWaitSeconds))
                 {
                     if (token.IsCancellationRequested || Bot.ShouldExit)
                         return;
 
-                    lonelyOverflowRetried = true;
+                    lonelyOverflowRetries++;
                     lonelyOverflowSince = null;
                     lastProgress = DateTime.UtcNow;
                     int plannedRoom = PlannedRoomBeforeOverflow?.Invoke() ?? 0;
                     Core.Logger(
-                        $"Army objective {objectiveName}: alone in overflow room {GetCurrentRoomNumber()} of '/{objectiveMap}' for {LonelyOverflowSeconds}s; "
-                            + $"retrying planned room {plannedRoom}.",
+                        $"Army objective {objectiveName}: alone in overflow room {GetCurrentRoomNumber()} of '/{objectiveMap}' for {lonelyWaitSeconds}s; "
+                            + $"retrying planned room {plannedRoom} ({lonelyOverflowRetries}/{Math.Max(1, LonelyOverflowMaxRetries)}).",
                         "StallGuard"
                     );
                     TryStallRecovery(
@@ -1223,6 +1270,32 @@ public class CoreArmyFJ
 
             nudges++;
             lastProgress = DateTime.UtcNow;
+
+            // Escalation: the nudges only move the client. When doWork itself is blocked (a wait
+            // loop with no timeout), P5 sat 131 nudges (~6.5 h) in STEP3A_FORGE_WEAPON_VATH
+            // (2026-11-29) while the Army waited. Relog once, then restart the script: only
+            // ShouldExit ends a blocked doWork, and the restarted account rejoins the Army.
+            if (nudges >= Math.Max(2, StallRestartAfterNudges))
+            {
+                Core.Logger(
+                    $"Army objective {objectiveName}: no progress after {nudges} nudges (~{nudges * WorkStallMinutes} min), "
+                        + $"relog included; restarting the script so the stuck work ends and the Army resyncs. State: {DescribeWorkState()}",
+                    "StallGuard"
+                );
+                RequestStallScriptRestart(objectiveName);
+                return;
+            }
+
+            if (!stallRelogDone && nudges >= Math.Max(1, StallRelogAfterNudges))
+            {
+                stallRelogDone = true;
+                Core.Logger(
+                    $"Army objective {objectiveName}: no progress after {nudges} nudges (~{nudges * WorkStallMinutes} min); relogging. State: {DescribeWorkState()}",
+                    "StallGuard"
+                );
+                TryStallRecovery(objectiveName, () => Core.Relogin("StallGuard: work stalled"));
+                continue;
+            }
 
             string action;
             Action recovery;
@@ -1267,6 +1340,7 @@ public class CoreArmyFJ
 
     private void TryStallRecovery(string objectiveName, Action recovery)
     {
+        lastStallRecoveryAt = DateTime.UtcNow;
         try
         {
             recovery();
@@ -1275,6 +1349,46 @@ public class CoreArmyFJ
         {
             Core.Logger($"Army objective {objectiveName}: stall recovery failed: {ex.Message}", "StallGuard");
         }
+        finally
+        {
+            lastStallRecoveryAt = DateTime.UtcNow;
+        }
+    }
+
+    // Read-only (no flags, no logs): safe from the stall-guard thread.
+    private bool ArmySessionWasRecreated()
+    {
+        if (!armySessionStarted || string.IsNullOrWhiteSpace(armySessionId))
+            return false;
+        try
+        {
+            string? latest = FindLatestArmyReset(ReadArmyLines());
+            return latest != null && !string.Equals(latest, armySessionId, StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // Fire-and-forget: the restart stops this script (and this watcher thread) before it starts again.
+    private void RequestStallScriptRestart(string objectiveName)
+    {
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await Bot.Manager.RestartScriptAsync();
+            }
+            catch (Exception ex)
+            {
+                Core.Logger(
+                    $"Army objective {objectiveName}: script restart failed ({ex.Message}); stopping the bot.",
+                    "StallGuard",
+                    stopBot: true
+                );
+            }
+        });
     }
 
     // Joins the objective map in the account's current (private) room. A full re-entry passes
@@ -1428,7 +1542,30 @@ public class CoreArmyFJ
     // teammate finishes; the help loop simply retries on its next pass.
     public int HelperJoinTimeoutSeconds { get; set; } = 15;
 
-    private bool JoinMapForHelp(string map)
+    // Working accounts: Core.Kill<Boss> (KillKitsune, KillVath, KillEscherion) run Core.Join and
+    // then Core.Jump("Boss"), whose loop has no timeout. When the join was refused, P5 sat on
+    // /whitemap-95963 inside that loop and never attacked while the Army waited
+    // (STEP3A_FORGE_WEAPON_KITSUNE, 2026-11-29). Reach the boss map in bounded tries first; the
+    // caller skips the kill on failure and the objective loop retries.
+    public int WorkMapJoinAttempts { get; set; } = 3;
+
+    public bool TryJoinWorkMap(string map)
+    {
+        for (int i = 0; i < Math.Max(1, WorkMapJoinAttempts) && !Bot.ShouldExit; i++)
+        {
+            if (JoinMapForHelp(map, forWork: true))
+                return true;
+            Bot.Sleep(2000);
+        }
+
+        Core.Logger(
+            $"Could not reach '/{map}' after {Math.Max(1, WorkMapJoinAttempts)} tries; skipping this attempt so the objective retries. State: {DescribeWorkState()}",
+            "CoreArmyFJ"
+        );
+        return false;
+    }
+
+    private bool JoinMapForHelp(string map, bool forWork = false)
     {
         string? key = NormalizeMapKey(map?.Replace(" ", ""));
         if (string.IsNullOrEmpty(key) || Bot.ShouldExit)
@@ -1451,7 +1588,9 @@ public class CoreArmyFJ
         {
             if (!string.Equals(NormalizeMapKey(Bot.Map?.Name), key, StringComparison.OrdinalIgnoreCase))
                 return false;
-            if (expectedRoom <= 0)
+            // A worker only needs the map (Core.Kill* never checks the room either); an overflow
+            // room is handled later by the stall guard's lonely-overflow retry.
+            if (expectedRoom <= 0 || forWork)
                 return true;
             int currentRoom = GetCurrentRoomNumber();
             // Unknown room (area name unreadable): keep the old name-only behaviour.
@@ -1491,11 +1630,12 @@ public class CoreArmyFJ
 
         if (!HelpTargetFinished() && !Bot.ShouldExit)
         {
+            string who = forWork ? "Worker" : "Helper";
             Core.Logger(
                 lastHelperJoinHitFullRoom
-                    ? $"Helper could not join '/{joinTarget}': room is full (now on '/{DescribeCurrentRoom()}')."
-                    : $"Helper could not join '/{joinTarget}' within {Math.Max(5, HelperJoinTimeoutSeconds)}s (now on '/{DescribeCurrentRoom()}'); retrying on the next pass.",
-                "CoordinateFollowAndCombat"
+                    ? $"{who} could not join '/{joinTarget}': room is full (now on '/{DescribeCurrentRoom()}')."
+                    : $"{who} could not join '/{joinTarget}' within {Math.Max(5, HelperJoinTimeoutSeconds)}s (now on '/{DescribeCurrentRoom()}'); retrying on the next pass.",
+                forWork ? "CoreArmyFJ" : "CoordinateFollowAndCombat"
             );
         }
         return false;
@@ -2673,6 +2813,7 @@ public class CoreArmyFJ
 
         if (!inSameCell)
         {
+            helperIdleInCellSince = null;
             if (!copyHelpedActions)
                 EnsureSeaVoiceHelperProtection(false);
             return;
@@ -2756,10 +2897,16 @@ public class CoreArmyFJ
                 targetMonster = waitForFirstHit
                     ? eligibleMonsters.FirstOrDefault(m => m.MaxHP > 1 ? m.HP < m.MaxHP : true)
                     : eligibleMonsters.FirstOrDefault();
+
+                // The name filter found nothing to hit, but a monster in the teammate's cell is
+                // already taking damage: the teammate is fighting it, so help on it (a filter that
+                // does not match the map's real monster name left helpers watching the worker).
+                targetMonster ??= aliveInCell.FirstOrDefault(m => m.MaxHP > 1 && m.HP < m.MaxHP);
             }
 
             if (targetMonster != null)
             {
+                helperIdleInCellSince = null;
                 Bot.Combat.Attack(targetMonster);
             }
             else
@@ -2768,8 +2915,34 @@ public class CoreArmyFJ
                 {
                     Bot.Combat.CancelTarget();
                 }
+                LogHelperIdleInCell(normalizedTarget, monster, aliveInCell);
             }
         }
+    }
+
+    // Helper in the teammate's cell with nothing to attack for a while: log what it sees so the
+    // cause (name filter, no damage on the monster, empty cell) shows in the next run's logs.
+    private DateTime? helperIdleInCellSince;
+    private string helperIdleLoggedFor = string.Empty;
+
+    private void LogHelperIdleInCell(string target, string monsterFilter, List<Skua.Core.Models.Monsters.Monster> aliveInCell)
+    {
+        helperIdleInCellSince ??= DateTime.UtcNow;
+        if (DateTime.UtcNow - helperIdleInCellSince.Value < TimeSpan.FromSeconds(45))
+            return;
+
+        string key = $"{target}:{Bot.Map?.Name}:{Bot.Player.Cell}";
+        if (key == helperIdleLoggedFor)
+            return;
+        helperIdleLoggedFor = key;
+
+        string seen = aliveInCell.Count == 0
+            ? "no live monsters"
+            : string.Join(", ", aliveInCell.Take(6).Select(m => $"{m.Name}#{m.MapID} {m.HP}/{m.MaxHP}"));
+        Core.Logger(
+            $"Helper has been in {target}'s cell for 45s+ without a target (filter '{monsterFilter}'; cell sees: {seen}). State: {DescribeWorkState()}",
+            "CoordinateFollowAndCombat"
+        );
     }
 
     private string? ResolveCompositionHelperClass(ClassType compositionType)
@@ -3211,6 +3384,10 @@ public class CoreArmyFJ
         return members.Count == 1 ? members[0] : 2;
     }
 
+    // Seats per room = the real map cap. The 4x3 balance comes from splitting the PENDING
+    // accounts evenly across rooms (7 @ cap 6 -> 4+3); finished accounts then fill every free
+    // seat up to the cap, so a lone pending account gets cap-1 helpers (P7 + 5 at cap 6) and
+    // only the accounts that truly do not fit wait outside.
     public static int[] ComputeRoomLayout(bool[] pending, int cap, int[]? previous)
     {
         int n = pending.Length;
@@ -3218,6 +3395,8 @@ public class CoreArmyFJ
         List<int> pendingIdx = Enumerable.Range(0, n).Where(i => pending[i]).ToList();
         if (cap <= 0 || n <= cap || pendingIdx.Count == 0)
             return layout;
+
+        int groupCount = (n + cap - 1) / cap;
 
         for (int i = 0; i < n; i++)
             layout[i] = RoomLayoutWaiting;
@@ -3228,7 +3407,7 @@ public class CoreArmyFJ
         if (!usePrevious)
         {
             // Fewest rooms that hold everyone, never more rooms than pending accounts.
-            int groups = Math.Min((n + cap - 1) / cap, pendingIdx.Count);
+            int groups = Math.Min(groupCount, pendingIdx.Count);
             int baseSize = pendingIdx.Count / groups;
             int extra = pendingIdx.Count % groups;
             int k = 0;
@@ -3457,7 +3636,33 @@ public class CoreArmyFJ
             TryJoinWhitemapQuick();
         }
 
+        KeepIdleClientAwake();
         Bot.Sleep(1000);
+    }
+
+    // The client's own Watchdog restarts a script that shows no activity for 300s. P6 waited in
+    // /whitemap for a free seat, got restarted at 422s, asked to rejoin and restarted the whole
+    // Army session mid-objective (STEP3A_PRAXIS_DRAGON_ROGUE, 2026-11-29). In the same log the
+    // only account that re-jumped its cell every 2 min (P4, RetryCellOnAFK) never tripped it.
+    // Idle helpers re-jump their current cell on the same cadence.
+    public int IdleAntiStallSeconds { get; set; } = 90;
+    private int lastIdleAntiStallTick = Environment.TickCount;
+
+    private void KeepIdleClientAwake()
+    {
+        if (unchecked(Environment.TickCount - lastIdleAntiStallTick) < Math.Max(30, IdleAntiStallSeconds) * 1000)
+            return;
+        lastIdleAntiStallTick = Environment.TickCount;
+
+        try
+        {
+            if (!Bot.Player.LoggedIn || !Bot.Map.Loaded || Bot.Player.InCombat)
+                return;
+            string cell = string.IsNullOrEmpty(Bot.Player.Cell) ? "Enter" : Bot.Player.Cell;
+            string pad = string.IsNullOrEmpty(Bot.Player.Pad) ? "Spawn" : Bot.Player.Pad;
+            Bot.Map.Jump(cell, pad, false);
+        }
+        catch { }
     }
     #endregion Subgroups & room layout
 
@@ -3530,6 +3735,50 @@ public class CoreArmyFJ
         Bot.Options.AggroAllMonsters = false;
         Bot.Options.AggroMonsters = false;
         TryLeaveCombatInPlace(10);
+    }
+
+    // CoreBots._Equip leaves combat with `while (InCombat) JumpWait()` and no timeout. P5 sat in it
+    // for the whole STEP3A_PRAXIS_DS_TOKENS prep (no log, its "Equipped item" only appeared after
+    // the bot was stopped) while P1-P7 waited for it at the READY barrier (2026-11-29). Callers
+    // check this first and skip the equip on false; the next SetClass retries it.
+    public int EquipCombatExitSeconds { get; set; } = 45;
+
+    public bool EnsureOutOfCombatForEquip(string what)
+    {
+        if (!Bot.Player.InCombat)
+            return true;
+
+        DateTime deadline = DateTime.UtcNow.AddSeconds(Math.Max(10, EquipCombatExitSeconds));
+        bool whitemapTried = false;
+        while (!Bot.ShouldExit && DateTime.UtcNow < deadline)
+        {
+            LeaveCombatBeforeMapChange();
+            if (!Bot.Player.InCombat)
+                return true;
+
+            // One forced /whitemap try (bypasses TryJoinWhitemapQuick's failure cooldown).
+            if (!whitemapTried && !IsUtilityMap(Bot.Map?.Name))
+            {
+                whitemapTried = true;
+                string target = Core.PrivateRooms ? $"whitemap-{Core.PrivateRoomNumber}" : "whitemap";
+                Bot.Map.Join(target, "Enter", "Spawn", autoCorrect: !Core.PrivateRooms);
+                Bot.Wait.ForMapLoad("whitemap", 10);
+                Bot.Wait.ForCombatExit(5);
+                if (!Bot.Player.InCombat)
+                    return true;
+            }
+
+            Bot.Sleep(1000);
+        }
+
+        if (Bot.ShouldExit)
+            return false;
+
+        Core.Logger(
+            $"Still in combat after {Math.Max(10, EquipCombatExitSeconds)}s; skipping {what} for now so the Army is not held. State: {DescribeWorkState()}",
+            "CoreArmyFJ"
+        );
+        return false;
     }
 
     public int WhitemapJoinAttempts { get; set; } = 2;
@@ -4136,6 +4385,7 @@ public class CoreArmyFJ
                 WarnAboutStaleArmyPlayers(armyPlayers.Where(player => !arrived.Contains(player)));
             }
 
+            KeepIdleClientAwake();
             Bot.Sleep(ArmyPollDelay);
         }
 
@@ -4152,6 +4402,7 @@ public class CoreArmyFJ
 
             if (!TryFindNextArmyStep(lines, out long stepId, out string stepName))
             {
+                KeepIdleClientAwake();
                 Bot.Sleep(ArmyPollDelay);
                 continue;
             }
@@ -4180,6 +4431,7 @@ public class CoreArmyFJ
                     return true;
                 }
 
+                KeepIdleClientAwake();
                 Bot.Sleep(ArmyPollDelay);
             }
         }
