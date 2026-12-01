@@ -77,7 +77,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly CelestialPast CelestialPastCore = new();
     private static readonly KathoolAdept KACore = new();
     private static readonly ScionofFlames SOFCore = new();
-    private static readonly FrostSpiritReaver FSRCore = new();
     private static readonly KingsEcho KECore = new();
     private static readonly BankAllItems BankAllCore = new();
     private static readonly ChaorrupterUnlocked ChaorrupterCore = new();
@@ -10348,24 +10347,30 @@ public class ArmyFarmerJoeDoAll
     {
         CoreBots core = CoreBots.Instance;
         bool HasChaorrupter() => core.CheckInventory("Chaorrupter Unlocked", 1, toInv: false);
+        // Official ChaorrupterUnlocked.GetYourSword: 100 of each (member merge) or 250 (free merge).
+        int MaterialQuant() => core.IsMember ? 100 : 250;
 
-        return RunCooperativeObjective(
-            "STEP3A_CHAORRUPTER_UNLOCKED",
-            HasChaorrupter,
-            () =>
-            {
-                if (HasChaorrupter())
-                    return;
+        // Mundane /chaoswar mob farms (wiki: room limit 6, no boss): each account in its own room,
+        // finished accounts help. The buy runs the official script, which skips farms already done.
+        bool ChaorrupterFarm(string step, string cell, string pad, string item) =>
+            RunSoloOkStep(
+                $"STEP3A_CHAORRUPTER_{step}",
+                () => HasChaorrupter() || core.CheckInventory(item, MaterialQuant()),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.AddDrop(item);
+                    core.KillMonster("chaoswar", cell, pad, "*", item, MaterialQuant(), isTemp: false, log: false);
+                }
+            );
 
-                PrepareCombatLoadoutForArmy(ClassType.Farm);
-                ChaorrupterCore.GetYourSword();
-            },
-            (targetPlayerNumber, targetPlayerName) =>
-            {
-                Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
-            },
-            prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Farm)
-        );
+        return ChaorrupterFarm("CHAOS_EYE", "r2", "Spawn", "Chaos Eye")
+            && ChaorrupterFarm("CHAOS_TENTACLE", "r13", "Left", "Chaos Tentacle")
+            && RunSoloOkStep(
+                "STEP3A_CHAORRUPTER_BUY",
+                HasChaorrupter,
+                () => ChaorrupterCore.GetYourSword()
+            );
     }
 
     private bool RunCoordinated13LoC()
@@ -12704,69 +12709,11 @@ public class ArmyFarmerJoeDoAll
             core.CheckInventory(25464, 1, toInv: false)
             || core.CheckInventory(new[] { 27437, 27525 }, 1, any: true, toInv: false);
         bool CanFarmFSR() => HasFSR() || HasFrostSigilSource();
-        int fsrAttempts = 0;
-        bool fsrGaveUp = false;
-        bool FSRDone() => HasFSR() || !HasFrostSigilSource() || fsrGaveUp;
 
         if (!Army.AllPlayersSatisfy("STEP3A_FSR_NONE", () => !CanFarmFSR()))
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP3A_FSR_GET",
-                        FSRDone,
-                        () =>
-                        {
-                            if (FSRDone())
-                                return;
-
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                            if (!core.CheckInventory(25464, 1, toInv: false))
-                            {
-                                bool memberCryo = core.CheckInventory(27437, 1, toInv: false);
-                                core.Unbank(memberCryo ? 27437 : 27525);
-                                core.BuyItem(
-                                    "icedungeon",
-                                    memberCryo ? 2294 : 2295,
-                                    25464,
-                                    shopItemID: memberCryo ? 48001 : 48002
-                                );
-                            }
-                            FSRCore.GetFSR(rankUpClass: false);
-
-                            if (!HasFSR() && ++fsrAttempts >= 2)
-                            {
-                                core.Logger("Frost SpiritReaver: still missing after 2 attempts; skipping it for now.");
-                                fsrGaveUp = true;
-                            }
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            // No copyHelpedActions: walking to the farmer's X/Y every tick made the helper
-                            // ping-pong between the teammate and its own mob while Icy Tokens were farmed.
-                            Army.CoordinateFollowAndCombat(
-                                targetPlayerName,
-                                "*",
-                                compositionType: ClassType.Boss
-                            );
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+            if (!RunStep3AFSRChain(core, HasFSR, HasFrostSigilSource))
+                return false;
 
             if (
                 !RunCooperativeObjective(
@@ -12799,6 +12746,252 @@ public class ArmyFarmerJoeDoAll
         SetClass(rankUpIfNeeded: false);
 
         return true;
+    }
+
+    // FrostSpiritReaver.GetFSR split into Army steps (user, 2026-12-01). QuestData.json: every requirement of
+    // Cold Hearted (7920), Cold Blooded (7921) and Ice See You (7922) is permanent and stacks to the full total,
+    // so each item is pre-stocked for all remaining turn-ins and the quests are turned in as a batch.
+    // Bosses are fought together with the Boss composition (official uses Solo, and Dodge for the Lich Lord).
+    private bool RunStep3AFSRChain(CoreBots core, Func<bool> HasFSR, Func<bool> HasFrostSigilSource)
+    {
+        const int ColdHearted = 7920, ColdBlooded = 7921, IceSeeYou = 7922;
+        const int IceNinthId = 59215, AttunementId = 59216;
+
+        bool NeedsFSR() => !HasFSR() && HasFrostSigilSource();
+        int NinthLeft() => NeedsFSR() ? Math.Max(0, 9 - GetInventoryAndBankQuantity(IceNinthId)) : 0;
+        int AttunementLeft() => NeedsFSR() ? Math.Max(0, 15 - GetInventoryAndBankQuantity(AttunementId)) : 0;
+        bool NeedsNinth() => NinthLeft() > 0;
+        bool NeedsAttunement() => AttunementLeft() > 0;
+        bool HasScythe() => core.CheckInventory("Fallen Scythe of Vengeance", toInv: false);
+        bool HasEnvoy() => !NeedsFSR() || core.CheckInventory("Envoy of Kyanos", toInv: false);
+        bool HasFavored() => HasEnvoy() || core.CheckInventory("Favored of Kyanos", toInv: false);
+        // Official Tokens() targets: 25/15/10/5 to buy Favored, then 50/30/20/10 to buy Envoy.
+        int TokenNeed(int favored, int envoy) => HasEnvoy() ? 0 : HasFavored() ? envoy : favored + envoy;
+        bool HasTokens(string token, int favored, int envoy) =>
+            TokenNeed(favored, envoy) == 0 || core.CheckInventory(token, TokenNeed(favored, envoy), toInv: false);
+
+        bool Hunt(string step, int questId, string map, string monster, string item, int quant, Func<bool> needed,
+            string? cell = null, string? pad = null) =>
+            RunCoordinatedHuntStep($"STEP3A_FSR_{step}", questId, map, monster, item, quant, isTemp: false,
+                role: ClassType.Boss, cell: cell, pad: pad, acceptQuest: questId > 0, isEnabled: needed);
+
+        if (Army.AllPlayersSatisfy("STEP3A_FSR_ALL_DONE", () => !NeedsFSR()))
+            return !Bot.ShouldExit;
+
+        return RunSoloOkStep("STEP3A_FSR_FROST_SIGIL",
+                () => !NeedsFSR() || core.CheckInventory(25464, 1, toInv: false),
+                () =>
+                {
+                    bool memberCryo = core.CheckInventory(27437, 1, toInv: false);
+                    core.Unbank(memberCryo ? 27437 : 27525);
+                    core.BuyItem("icedungeon", memberCryo ? 2294 : 2295, 25464, shopItemID: memberCryo ? 48001 : 48002);
+                })
+            // Fallen Scythe of Vengeance: required in inventory for Cold Hearted.
+            && RunSoloOkStep("STEP3A_FSR_FLAMES_OF_COURAGE",
+                () => !NeedsNinth() || HasScythe() || core.CheckInventory("Flame of Courage", 25, toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.RegisterQuests(3955);
+                    while (!Bot.ShouldExit && !core.CheckInventory("Flame of Courage", 25))
+                    {
+                        core.AddDrop("Flame of Courage");
+                        core.HuntMonster("frozenruins", "Frost Invader", "Spark of Courage", log: false);
+                        Bot.Wait.ForPickup("Flame of Courage");
+                    }
+                    core.CancelRegisteredQuests();
+                    core.ToBank("Frozen Tower Merge Token");
+                })
+            && Hunt("KAROK_GEM", 0, "northstar", "Karok The Fallen", "Karok's Glaceran Gem", 1,
+                () => NeedsNinth() && !HasScythe())
+            && RunSoloOkStep("STEP3A_FSR_SCYTHE_BUY",
+                () => !NeedsNinth() || HasScythe(),
+                () =>
+                {
+                    Adv.BuyItem("Glacera", 1055, "Scythe of Vengeance");
+                    Adv.BuyItem("Glacera", 1055, "Cold Scythe of Vengeance");
+                    Adv.BuyItem("Glacera", 1055, "Frigid Scythe of Vengeance");
+                    Adv.BuyItem("Glacera", 1055, "Fallen Scythe of Vengeance");
+                })
+            // Envoy of Kyanos: required in inventory for Ice See You.
+            && Hunt("WARRIOR_OF_KYANOS", 0, "icedungeon", "Shade of Kyanos", "Warrior of Kyanos", 1, () => !HasFavored())
+            && RunSoloOkStep("STEP3A_FSR_ICY_TOKENS",
+                () => HasTokens("Icy Token I", 25, 50) && HasTokens("Icy Token II", 15, 30)
+                    && HasTokens("Icy Token III", 10, 20),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    FarmIcyToken(core, "Icy Token I", TokenNeed(25, 50), new[] { 7840, 7838 },
+                        ("Frosted Banshee", "Frosted Banshee Defeated", 10), ("Frozen Undead", "Frozen Undead Defeated", 10),
+                        ("Ice Symbiote", "Ice Symbiote Defeated", 10));
+                    FarmIcyToken(core, "Icy Token II", TokenNeed(15, 30), new[] { 7839 },
+                        ("Spirit of Ice", "Spirit of Ice Defeated", 10), ("Ice Crystal", "Ice Crystal Defeated", 10),
+                        ("Frigid Spirit", "Frigid Spirit Defeated", 10));
+                    FarmIcyToken(core, "Icy Token III", TokenNeed(10, 20), new[] { 7840 },
+                        ("Living Ice", "Living Ice Defeated", 5),
+                        ("Crystallized Elemental", "Crystallized Elemental Defeated", 5),
+                        ("Frozen Demon", "Frozen Demon Defeated", 5));
+                })
+            // Icing on the Cake (7841): Image of Glace, Abel and Shade of Kyanos, one Icy Token IV per round.
+            && RunCoordinatedCombatStep("STEP3A_FSR_ICY_TOKEN_IV",
+                () => HasTokens("Icy Token IV", 5, 10),
+                () => HasTokens("Icy Token IV", 5, 10),
+                "*",
+                ClassType.Boss,
+                () => FarmIcyToken(core, "Icy Token IV", TokenNeed(5, 10), new[] { 7841 },
+                    ("Image of Glace", "Glace's Approval", 1), ("Abel", "Abel's Approval", 1),
+                    ("Shade of Kyanos", "Kyanos' Approval", 1)),
+                targetMap: "icedungeon")
+            && RunSoloOkStep("STEP3A_FSR_KYANOS_BUY",
+                HasEnvoy,
+                () =>
+                {
+                    if (!HasFavored())
+                        Adv.BuyItem("icedungeon", 1948, "Favored of Kyanos");
+                    Adv.BuyItem("icedungeon", 1948, "Envoy of Kyanos");
+                })
+            // Cold Hearted x9: Northern Crown x1, Ice Needle x30, Ice Diamond x3 each (official farmed 100 diamonds).
+            && Hunt("NORTHERN_CROWN", ColdHearted, "snowmore", "Jon S'NOOOOOOO", "Northern Crown", NinthLeft(), NeedsNinth)
+            && RunSoloOkStep("STEP3A_FSR_ICE_NEEDLE",
+                () => !NeedsNinth() || core.CheckInventory("Ice Needle", 30 * NinthLeft(), toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.EnsureAccept(ColdHearted);
+                    core.HuntMonster("icestormarena", "Arctic Wolf", "Ice Needle", 30 * NinthLeft(), isTemp: false, log: false);
+                })
+            && RunSoloOkStep("STEP3A_FSR_ICE_DIAMOND",
+                () => !NeedsNinth() || core.CheckInventory("Ice Diamond", 3 * NinthLeft(), toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.AddDrop("Ice Diamond");
+                    while (!Bot.ShouldExit && !core.CheckInventory("Ice Diamond", 3 * NinthLeft()))
+                    {
+                        core.EnsureAccept(7279);
+                        core.KillMonster("kingcoal", "r1", "Left", "*", "Frozen Coal", 10, log: false);
+                        core.EnsureComplete(7279);
+                        Bot.Wait.ForPickup("Ice Diamond");
+                    }
+                })
+            && RunFSRBatchTurnIn(core, "STEP3A_FSR_ICE_NINTH_TURNIN", ColdHearted, "Ice-Ninth", NinthLeft,
+                "Frost SpiritReaver's Locks", "Frost SpiritReaver's Hair", "Frost SpiritReaver's Cloak")
+            // Cold Blooded x15: needs Glacera rank 10 and FrostSlayer to accept.
+            && RunSoloOkStep("STEP3A_FSR_GLACERA_REP",
+                () => !NeedsAttunement() || Farm.FactionRank("Glacera") >= 10,
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    Farm.GlaceraREP();
+                })
+            && Hunt("FROSTSLAYER", 0, "iceplane", "Enfield", "FrostSlayer", 1, NeedsAttunement)
+            // Legion Lich Lord (lv 85, 848k HP): Army composition, never the official dodge class.
+            && Hunt("NECROTIC_ORB", ColdBlooded, "frozenlair", "Legion Lich Lord", "Necrotic Orb", 2 * AttunementLeft(),
+                NeedsAttunement, "r3", "Left")
+            && Hunt("GLACIAL_CRYSTAL", ColdBlooded, "cryowar", "Super-Charged Karok", "Glacial Crystal",
+                100 * AttunementLeft(), NeedsAttunement)
+            // Frozen Legionnaire mobs; the Lich Lord fight above already drops some Spikes/Splinters.
+            && RunSoloOkStep("STEP3A_FSR_SPIKES_SPLINTERS",
+                () => !NeedsAttunement()
+                    || (core.CheckInventory("Ice Spike", 20 * AttunementLeft(), toInv: false)
+                        && core.CheckInventory("Ice Splinter", 20 * AttunementLeft(), toInv: false)),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.EnsureAccept(ColdBlooded);
+                    core.HuntMonster("frozenlair", "Frozen Legionnaire", "Ice Spike", 20 * AttunementLeft(), isTemp: false, log: false);
+                    core.HuntMonster("frozenlair", "Frozen Legionnaire", "Ice Splinter", 20 * AttunementLeft(), isTemp: false, log: false);
+                })
+            // Rewards: the cosmetic armor shares the class name, so only the Blade is banked by name.
+            && RunFSRBatchTurnIn(core, "STEP3A_FSR_ATTUNEMENT_TURNIN", ColdBlooded, "Glaceran Attunement", AttunementLeft,
+                "Frost SpiritReaver's Blade")
+            && RunCoordinatedTurnInStep("STEP3A_FSR_TURNIN",
+                () => !NeedsFSR(),
+                () => !NeedsFSR(),
+                () =>
+                {
+                    UnbankIfOwned("Ice-Ninth", "Glaceran Attunement", "Envoy of Kyanos");
+                    core.AddDrop("Frost SpiritReaver");
+                    core.EnsureAccept(IceSeeYou);
+                    core.EnsureComplete(IceSeeYou);
+                    Bot.Wait.ForPickup("Frost SpiritReaver");
+                });
+    }
+
+    // Turns in a repeatable FSR quest until its reward stack is full; materials were pre-stocked by the steps before.
+    private bool RunFSRBatchTurnIn(CoreBots core, string objectiveName, int questId, string reward, Func<int> left,
+        params string[] bankAfter) =>
+        RunCoordinatedTurnInStep(objectiveName,
+            () => left() == 0,
+            () => left() == 0,
+            () =>
+            {
+                Quest? data = TryLoadQuest(questId);
+                if (data?.Requirements != null)
+                    UnbankIfOwned(data.Requirements.Select(r => r.Name).ToArray());
+                UnbankIfOwned(reward);
+                core.AddDrop(reward);
+                int guard = left() + 2;
+                while (!Bot.ShouldExit && left() > 0 && guard-- > 0)
+                {
+                    core.EnsureAccept(questId);
+                    core.EnsureComplete(questId);
+                    Bot.Wait.ForPickup(reward);
+                }
+                BankIfPresent(bankAfter);
+            });
+
+    // Same loops as FrostSpiritReaver.Tokens, one tier at a time (Tokens() farms every tier it is not given 0 for).
+    private static void FarmIcyToken(CoreBots core, string token, int quant, int[] quests,
+        params (string monster, string item, int quant)[] hunts)
+    {
+        if (quant <= 0 || core.CheckInventory(token, quant))
+            return;
+
+        core.AddDrop(token);
+        core.FarmingLogger(token, quant);
+        core.RegisterQuests(quests);
+        while (!Bot.ShouldExit && !core.CheckInventory(token, quant))
+        {
+            foreach ((string monster, string item, int huntQuant) in hunts)
+                core.HuntMonster("icedungeon", monster, item, huntQuant, log: false);
+            Bot.Wait.ForPickup(token);
+        }
+        core.CancelRegisteredQuests();
+    }
+
+    // UnlockForgeEnhancements.ForgeCapeEnhancement split into Army steps (user, 2026-12-01). Quest 8758 needs one
+    // of each wing (QuestData.json, permanent, stack 1). Its prerequisites (Kitsune via 13LoC, level 30) are
+    // done earlier in Step 3A; Blacksmithing rank 4 is re-checked here. Wiki: all three maps have room limit 6,
+    // /infernalspire needs /lostruinswar completed; Wings Of Destruction (Malxas) is a 1% drop.
+    private bool RunStep3AForgeCape(CoreBots core)
+    {
+        const int ForgeCapeQuest = 8758;
+        bool IsDone() => core.isCompletedBefore(ForgeCapeQuest, log: false);
+        bool Needed() => !IsDone();
+
+        bool Wings(string step, string map, string monster, string item) =>
+            RunCoordinatedHuntStep($"STEP3A_FORGE_CAPE_{step}", ForgeCapeQuest, map, monster, item, 1, isTemp: false,
+                role: ClassType.Boss, isEnabled: Needed);
+
+        if (Army.AllPlayersSatisfy("STEP3A_FORGE_CAPE_ALL_DONE", IsDone))
+            return !Bot.ShouldExit;
+
+        return RunBlacksmithingRank4Step("STEP3A_FORGE_CAPE_BS_RANK_4", IsDone)
+            && Wings("DIABOLICAL_WARLORD", "lostruinswar", "Diabolical Warlord", "Prismatic Celestial Wings")
+            && Wings("INFERNAL_WARLORD", "lostruins", "Infernal Warlord", "Broken Wings")
+            && Wings("AZKORATH", "infernalspire", "Azkorath", "Shadow's Wings")
+            && Wings("MALXAS", "infernalspire", "Malxas", "Wings Of Destruction")
+            && RunCoordinatedTurnInStep("STEP3A_FORGE_CAPE_COMPLETE",
+                IsDone,
+                IsDone,
+                () =>
+                {
+                    UnbankIfOwned("Prismatic Celestial Wings", "Broken Wings", "Shadow's Wings", "Wings Of Destruction");
+                    core.EnsureAccept(ForgeCapeQuest);
+                    core.EnsureComplete(ForgeCapeQuest);
+                    core.Logger("Enhancement Unlocked: Forge (Cape)");
+                });
     }
 
     private bool RunStep3AForgeWeapons()
@@ -13139,41 +13332,8 @@ public class ArmyFarmerJoeDoAll
         )
             return false;
 
-        ApplySubgroupRoomSettings(4);
-        try
-        {
-            if (
-                !RunCooperativeObjective(
-                    "STEP3A_FORGE_CAPE",
-                    () => core.isCompletedBefore(8758, log: false),
-                    () =>
-                    {
-                        if (core.isCompletedBefore(8758, log: false))
-                            return;
-
-                        ApplyCurrentArmyRoomSettings();
-                        PrepareCombatLoadoutForArmy(ClassType.Solo);
-                        ForgeUnlock.ForgeCapeEnhancement();
-                    },
-                    (targetPlayerNumber, targetPlayerName) =>
-                    {
-                        ApplyCurrentArmyRoomSettings();
-                        Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                    },
-                    maxPlayersPerSubgroup: 4,
-                    prepareForCombat: () =>
-                    {
-                        ApplyCurrentArmyRoomSettings();
-                        PrepareCombatLoadoutForArmy(ClassType.Solo);
-                    }
-                )
-            )
-                return false;
-        }
-        finally
-        {
-            ApplyArmyRoomSettings();
-        }
+        if (!RunStep3AForgeCape(core))
+            return false;
 
         if (
             !RunCoordinatedTurnInStep(
