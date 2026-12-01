@@ -13389,7 +13389,13 @@ public class ArmyFarmerJoeDoAll
         }
     }
 
-    // Mundane work (rep, XP, currency farms, shop buys): each account in its own room, barrier at the end.
+    // Seats per room on solo steps once accounts finish: the pending account + helpers.
+    private const int SoloStepHelperSeats = 6;
+
+    // Mundane work (rep, XP, currency farms, shop buys): each pending account starts in its own
+    // room, barrier at the end. Accounts that finish switch to helper mode: they join the rooms of
+    // the accounts still working (up to SoloStepHelperSeats per room) and kill alongside them,
+    // instead of idling in /whitemap (user request, 2026-12-01).
     private bool RunSoloOkStep(string objectiveName, Func<bool> isDone, Action work) =>
         RunSubgroupCooperativeObjective(
             1,
@@ -13402,8 +13408,17 @@ public class ArmyFarmerJoeDoAll
                 LeaveCombatRoomForEquipmentChange();
                 work();
             },
-            (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
-            maxWorkAttempts: 3
+            (targetPlayerNumber, targetPlayerName) =>
+            {
+                if (string.IsNullOrWhiteSpace(targetPlayerName))
+                {
+                    Bot.Sleep(1000);
+                    return;
+                }
+                Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
+            },
+            maxWorkAttempts: 3,
+            helperSeatsPerRoom: SoloStepHelperSeats
         );
 
     private bool RunDoTLevel(int questId, int level) =>
@@ -17741,7 +17756,8 @@ public class ArmyFarmerJoeDoAll
         string? targetMap = null,
         bool probeMapByJoin = true,
         Func<bool>? workDoneProbe = null,
-        Func<int?>? workProgressProbe = null
+        Func<int?>? workProgressProbe = null,
+        int helperSeatsPerRoom = 0
     )
     {
         // subgroupCap (or the enclosing block's cap) is only a fallback: with a targetMap the
@@ -17783,7 +17799,8 @@ public class ArmyFarmerJoeDoAll
                 resolveSubgroupCap: autoDetectCap ? () => ProbeMapSubgroupCapForArmy(targetMap, probeMapByJoin) : null,
                 targetMap: targetMap,
                 workDoneProbe: workDoneProbe,
-                workProgressProbe: workProgressProbe
+                workProgressProbe: workProgressProbe,
+                helperSeatsPerRoom: helperSeatsPerRoom
             );
         }
         finally
@@ -20102,7 +20119,8 @@ public class ArmyFarmerJoeDoAll
         Func<int>? resolveSubgroupCap = null,
         string? targetMap = null,
         Func<bool>? workDoneProbe = null,
-        Func<int?>? workProgressProbe = null
+        Func<int?>? workProgressProbe = null,
+        int helperSeatsPerRoom = 0
     )
     {
         RestorePlannedRoomAfterOverflow();
@@ -20120,7 +20138,8 @@ public class ArmyFarmerJoeDoAll
                 resolveSubgroupCap,
                 targetMap,
                 workDoneProbe,
-                workProgressProbe
+                workProgressProbe,
+                helperSeatsPerRoom
             );
         }
         finally

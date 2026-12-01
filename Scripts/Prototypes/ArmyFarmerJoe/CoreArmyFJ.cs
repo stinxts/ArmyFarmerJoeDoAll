@@ -674,6 +674,9 @@ public class CoreArmyFJ
     // workDoneProbe / workProgressProbe (optional, read from the StallGuard thread, so no logs or
     // side effects): "this account's objective is done" and "objective progress counter" (e.g.
     // quest items held). See WatchWorkForStalls.
+    // helperSeatsPerRoom (optional): seats per room for finished accounts when it is larger than
+    // maxPlayersPerSubgroup. Solo steps spread pending accounts one per room (cap 1) but still let
+    // finished accounts join those rooms and help (see ComputeRoomLayout).
     public bool RunCooperativeObjective(
         string objectiveName,
         Func<bool> isComplete,
@@ -685,7 +688,8 @@ public class CoreArmyFJ
         Func<int>? resolveSubgroupCap = null,
         string? targetMap = null,
         Func<bool>? workDoneProbe = null,
-        Func<int?>? workProgressProbe = null
+        Func<int?>? workProgressProbe = null,
+        int helperSeatsPerRoom = 0
     )
     {
         int[]? outerRoomLayout = activeRoomLayout;
@@ -705,7 +709,8 @@ public class CoreArmyFJ
                 resolveSubgroupCap,
                 targetMap,
                 workDoneProbe,
-                workProgressProbe
+                workProgressProbe,
+                helperSeatsPerRoom
             );
         }
         finally
@@ -728,7 +733,8 @@ public class CoreArmyFJ
         Func<int>? resolveSubgroupCap,
         string? targetMap,
         Func<bool>? workDoneProbe,
-        Func<int?>? workProgressProbe
+        Func<int?>? workProgressProbe,
+        int helperSeatsPerRoom
     )
     {
         if (!RequireArmySession())
@@ -824,12 +830,13 @@ public class CoreArmyFJ
         // Every account computes the same initial layout from the PREP_CHECK snapshot (no one works
         // between PREP_CHECK and READY), later changes come from the layout file.
         bool useSubgroups = effectiveSubgroupCap > 0 && effectiveSubgroupCap < armyPlayers.Length;
+        int seatCap = Math.Max(effectiveSubgroupCap, helperSeatsPerRoom);
         if (useSubgroups)
         {
             bool[] prePendingMask = new bool[armyPlayers.Length];
             foreach (int p in prePending)
                 prePendingMask[p - 1] = true;
-            activeRoomLayout = ComputeRoomLayout(prePendingMask, effectiveSubgroupCap, null);
+            activeRoomLayout = ComputeRoomLayout(prePendingMask, effectiveSubgroupCap, null, seatCap);
             Core.Logger($"Army objective {name}: rooms {DescribeRoomLayout(activeRoomLayout)}.", "CoreArmyFJ");
         }
         else
@@ -906,7 +913,7 @@ public class CoreArmyFJ
                 return SyncArmy($"OBJECTIVE_{name}_DONE");
 
             if (useSubgroups)
-                RefreshRoomLayout(name, objectiveId, effectiveSubgroupCap, pendingPlayers, helperPlayers);
+                RefreshRoomLayout(name, objectiveId, effectiveSubgroupCap, seatCap, pendingPlayers, helperPlayers);
 
             if (localComplete)
             {
@@ -923,7 +930,7 @@ public class CoreArmyFJ
                     // Every room with a pending teammate is full: wait outside the map.
                     actAsSupportHelper = false;
                     help(0, string.Empty);
-                    WaitOutsideFullRooms(name, effectiveSubgroupCap, pendingPlayers);
+                    WaitOutsideFullRooms(name, seatCap, pendingPlayers);
                 }
                 else if (scopedPending.Count == 0)
                 {
@@ -3596,8 +3603,11 @@ public class CoreArmyFJ
     // accounts evenly across rooms (7 @ cap 6 -> 4+3); finished accounts then fill every free
     // seat up to the cap, so a lone pending account gets cap-1 helpers (P7 + 5 at cap 6) and
     // only the accounts that truly do not fit wait outside.
-    public static int[] ComputeRoomLayout(bool[] pending, int cap, int[]? previous)
+    // seatCap > cap: pending accounts are still spread by cap (solo steps: 1 per room), but finished
+    // accounts fill each room up to seatCap, so they join and help the accounts still working.
+    public static int[] ComputeRoomLayout(bool[] pending, int cap, int[]? previous, int seatCap = 0)
     {
+        int seats = Math.Max(cap, seatCap);
         int n = pending.Length;
         int[] layout = new int[n];
         List<int> pendingIdx = Enumerable.Range(0, n).Where(i => pending[i]).ToList();
@@ -3664,7 +3674,7 @@ public class CoreArmyFJ
         List<int> freeHelpers = Enumerable.Range(0, n).Where(i => !pending[i]).ToList();
         while (freeHelpers.Count > 0)
         {
-            List<int> open = activeRooms.Where(r => members[r] < cap).ToList();
+            List<int> open = activeRooms.Where(r => members[r] < seats).ToList();
             if (open.Count == 0)
                 break;
 
@@ -3785,7 +3795,7 @@ public class CoreArmyFJ
 
     // Called once per objective loop. The coordinator is the lowest-numbered finished account:
     // accounts still working may sit inside a long farm call and cannot react in time.
-    private void RefreshRoomLayout(string objectiveName, long objectiveId, int cap, List<int> pendingPlayers, List<int> helperPlayers)
+    private void RefreshRoomLayout(string objectiveName, long objectiveId, int cap, int seatCap, List<int> pendingPlayers, List<int> helperPlayers)
     {
         int[]? fromFile = ReadRoomLayout(objectiveName, objectiveId);
         if (fromFile != null && (activeRoomLayout == null || !fromFile.SequenceEqual(activeRoomLayout)))
@@ -3801,7 +3811,7 @@ public class CoreArmyFJ
         foreach (int p in pendingPlayers)
             mask[p - 1] = true;
 
-        int[] next = ComputeRoomLayout(mask, cap, activeRoomLayout);
+        int[] next = ComputeRoomLayout(mask, cap, activeRoomLayout, seatCap);
         if (next.SequenceEqual(activeRoomLayout))
             return;
 
