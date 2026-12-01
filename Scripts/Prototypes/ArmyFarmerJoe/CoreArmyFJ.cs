@@ -923,7 +923,7 @@ public class CoreArmyFJ
                     // Every room with a pending teammate is full: wait outside the map.
                     actAsSupportHelper = false;
                     help(0, string.Empty);
-                    WaitOutsideFullRooms(name);
+                    WaitOutsideFullRooms(name, effectiveSubgroupCap, pendingPlayers);
                 }
                 else if (scopedPending.Count == 0)
                 {
@@ -3811,12 +3811,17 @@ public class CoreArmyFJ
     }
 
     // No room with a pending teammate has a free seat: stop fighting and wait in /whitemap (or /house).
-    private void WaitOutsideFullRooms(string objectiveName)
+    // Solo steps (cap 1, RunSoloOkStep) land here by design: each pending account works alone, so
+    // the old "room is full" wording read like a failed join (user report, 2026-11-30).
+    private void WaitOutsideFullRooms(string objectiveName, int cap, List<int> pendingPlayers)
     {
         if (!loggedRoomWaitMode)
         {
+            string pendingList = string.Join(",", pendingPlayers.Select(p => $"P{p}"));
             Core.Logger(
-                $"Army objective {objectiveName}: every room with a pending teammate is full; waiting in /whitemap until a seat opens.",
+                cap == 1
+                    ? $"Army objective {objectiveName}: solo step, each account works alone; done here, waiting in /whitemap for {pendingList}."
+                    : $"Army objective {objectiveName}: every room with a pending teammate is full ({cap} per room); waiting in /whitemap for {pendingList} until a seat opens.",
                 "CoreArmyFJ"
             );
             loggedRoomWaitMode = true;

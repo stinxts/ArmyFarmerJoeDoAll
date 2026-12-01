@@ -13365,6 +13365,30 @@ public class ArmyFarmerJoeDoAll
             targetMap: map
         );
 
+    // Runs an official farm with Core.SoloClass set to the class already worn, so its
+    // Core.EquipClass(Solo) call has nothing to equip and cannot spin in CoreBots' untimed loop.
+    private void WithSoloClassPinnedToCurrent(Action work)
+    {
+        CoreBots core = CoreBots.Instance;
+        string? worn = Bot.Player.CurrentClass?.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(worn))
+        {
+            work();
+            return;
+        }
+
+        string previousSolo = core.SoloClass;
+        core.SoloClass = worn;
+        try
+        {
+            work();
+        }
+        finally
+        {
+            core.SoloClass = previousSolo;
+        }
+    }
+
     // Mundane work (rep, XP, currency farms, shop buys): each account in its own room, barrier at the end.
     private bool RunSoloOkStep(string objectiveName, Func<bool> isDone, Action work) =>
         RunSubgroupCooperativeObjective(
@@ -13561,7 +13585,10 @@ public class ArmyFarmerJoeDoAll
                 () =>
                 {
                     SetClass(ClassType.Farm);
-                    BLoD.SpiritOrb(500);
+                    // CoreBLOD.SoulSearching calls Core.EquipClass(Solo), whose equip loop has no
+                    // timeout: P5/P6 hung there silently for 15 min when the equip never landed
+                    // (2026-11-30). Skeletons/jellyfish need no boss class, so keep the farm class.
+                    WithSoloClassPinnedToCurrent(() => BLoD.SpiritOrb(500));
                 })
             // Zealous Badge (7616): 7 Kalron the Cryptborg drops + 30 DoomBorg Guard scraps per badge, x5.
             && RunCoordinatedCombatStep("STEP3B_DOT_PBOD_ZEALOUS_BADGES",
