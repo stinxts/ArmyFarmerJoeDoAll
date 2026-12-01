@@ -12778,7 +12778,44 @@ public class ArmyFarmerJoeDoAll
         if (Army.AllPlayersSatisfy("STEP3A_FSR_ALL_DONE", () => !NeedsFSR()))
             return !Bot.ShouldExit;
 
-        return RunSoloOkStep("STEP3A_FSR_FROST_SIGIL",
+        // GetFSR starts with Glacera.DoAll; Step 2C's Glacera covers everything except these two stories
+        // (see RunCoordinatedGlaceraForGB). Northstar ends on Karok The Fallen; Ice Dungeon's The Final
+        // Trial (7837) opens Abel's merge shop (wiki) and 7835-7837 open the Icy Token quests.
+        CoordinatedStoryStep[] northstarSteps =
+        {
+            StoryHunt(3958, "northstar", ClassType.Farm, null,
+                ("Monstrous Refugee", "Monstrous Refugee defeated", 3), ("Frost Invader", "Frost Invader defeated", 5)),
+            StoryHunt(3959, "northstar", ClassType.Farm, null, ("Frost Fangbeast", "FrostSpawn defeated", 7)),
+            StoryKill(3960, "northstar", "Frost Reaper"),
+            StoryHunt(3961, "northstar", ClassType.Farm, new[] { (3060, 5), (3061, 7), (3073, 5) },
+                ("Frost Reaper", "Lodestone Piece", 10)),
+            StoryMapItem(3972, "northstar", 3063, 10),
+            StoryHunt(3973, "northstar", ClassType.Farm, null, ("Frost Fangbeast", "Frozen Dinners", 10)),
+            StoryHunt(3974, "northstar", ClassType.Farm, null,
+                ("Frost Fangbeast", "FrostSpawn Spine", 10), ("Frost Fangbeast", "FrostSpawn Scale", 10)),
+            StoryKill(3970, "northstar", "The Queen's Gift", ClassType.Boss),
+            StoryKill(3971, "northstar", "Karok The Fallen", ClassType.Boss),
+        };
+        CoordinatedStoryStep[] iceDungeonSteps =
+        {
+            StoryHunt(7832, "icedungeon", ClassType.Farm, null,
+                ("Ice Symbiote", "Ice Symbiote Shattered", 5), ("Frosted Banshee", "Frosted Banshee Cloth Scrap", 5),
+                ("Frozen Undead", "Frozen Undead Laid to Rest", 5)),
+            StoryHunt(7833, "icedungeon", ClassType.Farm, null,
+                ("Spirit of Ice", "Spirit of Ice Captured", 5), ("Ice Crystal", "Ice Crystal Collected", 5),
+                ("Frigid Spirit", "Frigid Spirit Banished", 3)),
+            // Item names exactly as the official script ("Crystalized" with one l).
+            StoryHunt(7834, "icedungeon", ClassType.Farm, null,
+                ("Living Ice", "Living Ice Shattered", 5), ("Crystallized Elemental", "Crystalized Elemental Defeated", 5),
+                ("Frozen Demon", "Frozen Demon Banished", 3)),
+            StoryKill(7835, "icedungeon", "Image of Glace", ClassType.Boss),
+            StoryKill(7836, "icedungeon", "Abel", ClassType.Boss),
+            StoryKill(7837, "icedungeon", "Shade of Kyanos", ClassType.Boss),
+        };
+
+        return RunCoordinatedStoryChain("STEP3A_FSR_NORTHSTAR", northstarSteps, isEnabled: NeedsFSR)
+            && RunCoordinatedStoryChain("STEP3A_FSR_ICEDUNGEON", iceDungeonSteps, isEnabled: NeedsFSR)
+            && RunSoloOkStep("STEP3A_FSR_FROST_SIGIL",
                 () => !NeedsFSR() || core.CheckInventory(25464, 1, toInv: false),
                 () =>
                 {
