@@ -17712,7 +17712,9 @@ public class ArmyFarmerJoeDoAll
         int maxWorkAttempts = 0,
         Action? prepareForCombat = null,
         string? targetMap = null,
-        bool probeMapByJoin = true
+        bool probeMapByJoin = true,
+        Func<bool>? workDoneProbe = null,
+        Func<int?>? workProgressProbe = null
     )
     {
         // subgroupCap (or the enclosing block's cap) is only a fallback: with a targetMap the
@@ -17752,7 +17754,9 @@ public class ArmyFarmerJoeDoAll
                         prepareForCombat();
                     },
                 resolveSubgroupCap: autoDetectCap ? () => ProbeMapSubgroupCapForArmy(targetMap, probeMapByJoin) : null,
-                targetMap: targetMap
+                targetMap: targetMap,
+                workDoneProbe: workDoneProbe,
+                workProgressProbe: workProgressProbe
             );
         }
         finally
@@ -17944,7 +17948,11 @@ public class ArmyFarmerJoeDoAll
                     // takes the same MAPCAP barrier). SkipMapVerify maps are never joined for a probe:
                     // they only use a cap already learned in ArmyMapCaps.
                     targetMap: string.IsNullOrWhiteSpace(step.Map) || step.Map == "*" ? null : step.Map,
-                    probeMapByJoin: !step.SkipMapVerify
+                    probeMapByJoin: !step.SkipMapVerify,
+                    // Story quest done / quest items held: lets the StallGuard catch a farm loop that
+                    // keeps killing (XP/gold) without the quest ever advancing (7611, 2026-11-30).
+                    workDoneProbe: () => IsStoryQuestDone(step.QuestId),
+                    workProgressProbe: () => Army.ReadQuestItemProgress(step.QuestId)
                 )
             )
                 return false;
@@ -20065,7 +20073,9 @@ public class ArmyFarmerJoeDoAll
         int maxPlayersPerSubgroup = 0,
         Action? prepareForCombat = null,
         Func<int>? resolveSubgroupCap = null,
-        string? targetMap = null
+        string? targetMap = null,
+        Func<bool>? workDoneProbe = null,
+        Func<int?>? workProgressProbe = null
     )
     {
         RestorePlannedRoomAfterOverflow();
@@ -20081,7 +20091,9 @@ public class ArmyFarmerJoeDoAll
                 EffectiveHelperSubgroupCap(maxPlayersPerSubgroup),
                 prepareForCombat,
                 resolveSubgroupCap,
-                targetMap
+                targetMap,
+                workDoneProbe,
+                workProgressProbe
             );
         }
         finally

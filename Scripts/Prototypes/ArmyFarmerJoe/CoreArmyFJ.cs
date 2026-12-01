@@ -671,6 +671,9 @@ public class CoreArmyFJ
 
     // targetMap (optional) is the map doWork farms on; StallGuard uses it to re-enter that map
     // when the account stalls (frozen client) or idles in a /house after a manual unstick.
+    // workDoneProbe / workProgressProbe (optional, read from the StallGuard thread, so no logs or
+    // side effects): "this account's objective is done" and "objective progress counter" (e.g.
+    // quest items held). See WatchWorkForStalls.
     public bool RunCooperativeObjective(
         string objectiveName,
         Func<bool> isComplete,
@@ -680,7 +683,9 @@ public class CoreArmyFJ
         int maxPlayersPerSubgroup = 0,
         Action? prepareForCombat = null,
         Func<int>? resolveSubgroupCap = null,
-        string? targetMap = null
+        string? targetMap = null,
+        Func<bool>? workDoneProbe = null,
+        Func<int?>? workProgressProbe = null
     )
     {
         int[]? outerRoomLayout = activeRoomLayout;
@@ -698,7 +703,9 @@ public class CoreArmyFJ
                 maxPlayersPerSubgroup,
                 prepareForCombat,
                 resolveSubgroupCap,
-                targetMap
+                targetMap,
+                workDoneProbe,
+                workProgressProbe
             );
         }
         finally
@@ -719,7 +726,9 @@ public class CoreArmyFJ
         int maxPlayersPerSubgroup,
         Action? prepareForCombat,
         Func<int>? resolveSubgroupCap,
-        string? targetMap
+        string? targetMap,
+        Func<bool>? workDoneProbe,
+        Func<int?>? workProgressProbe
     )
     {
         if (!RequireArmySession())
@@ -1000,7 +1009,7 @@ public class CoreArmyFJ
                 }
 
                 workAttempts++;
-                RunWorkWithStallGuard(name, doWork, targetMap);
+                RunWorkWithStallGuard(name, doWork, targetMap, workDoneProbe, workProgressProbe);
             }
 
             Bot.Sleep(ArmyPollDelay);
@@ -1096,10 +1105,26 @@ public class CoreArmyFJ
         return CountArmyTeammatesInMap() == 0;
     }
 
-    private void RunWorkWithStallGuard(string objectiveName, Action doWork, string? targetMap = null)
+    // Objective progress (e.g. quest items held): kills keep paying XP/gold, so without it an endless
+    // farm loop looks healthy. P1 farmed "Guard Armor Piece" 0/5 for 2h20m (quest 7611) while P5 got
+    // it in 21s; XP and gold from the kills hid it from the StallGuard (2026-11-30).
+    public int MaxWorkWithoutObjectiveProgressMinutes { get; set; } = 15;
+
+    // The objective is already done on this account but doWork has not returned: an official farm
+    // loop waiting for items that the turn-in consumed. Only a script restart ends it.
+    public int DoneWhileWorkingSeconds { get; set; } = 90;
+
+    private void RunWorkWithStallGuard(
+        string objectiveName,
+        Action doWork,
+        string? targetMap = null,
+        Func<bool>? workDoneProbe = null,
+        Func<int?>? workProgressProbe = null
+    )
     {
         using CancellationTokenSource stallGuardCts = new();
-        Thread stallGuard = new(() => WatchWorkForStalls(objectiveName, targetMap, stallGuardCts.Token))
+        Thread stallGuard = new(() =>
+            WatchWorkForStalls(objectiveName, targetMap, stallGuardCts.Token, workDoneProbe, workProgressProbe))
         {
             IsBackground = true,
             Name = $"ArmyStallGuard-{objectiveName}",
@@ -1116,13 +1141,23 @@ public class CoreArmyFJ
         }
     }
 
-    private void WatchWorkForStalls(string objectiveName, string? targetMap, CancellationToken token)
+    private void WatchWorkForStalls(
+        string objectiveName,
+        string? targetMap,
+        CancellationToken token,
+        Func<bool>? workDoneProbe = null,
+        Func<int?>? workProgressProbe = null
+    )
     {
         string? objectiveMap = NormalizeMapKey(targetMap);
         string lastSignature = ReadWorkProgressSignature();
         string lastHardSignature = ReadHardProgressSignature();
         DateTime lastProgress = DateTime.UtcNow;
         DateTime lastHardProgress = DateTime.UtcNow;
+        int? lastObjectiveCount = ReadCountProbe(workProgressProbe);
+        DateTime lastObjectiveProgress = DateTime.UtcNow;
+        bool loggedObjectiveStall = false;
+        DateTime? doneWhileWorkingSince = null;
         DateTime? strandedSince = null;
         DateTime? lonelyOverflowSince = null;
         int lonelyOverflowRetries = 0;
@@ -1165,20 +1200,73 @@ public class CoreArmyFJ
                 return;
             }
 
+            if (workDoneProbe != null && ReadDoneProbe(workDoneProbe))
+            {
+                doneWhileWorkingSince ??= DateTime.UtcNow;
+                if (DateTime.UtcNow - doneWhileWorkingSince.Value >= TimeSpan.FromSeconds(Math.Max(30, DoneWhileWorkingSeconds)))
+                {
+                    if (token.IsCancellationRequested || Bot.ShouldExit)
+                        return;
+
+                    Core.Logger(
+                        $"Army objective {objectiveName}: already complete on this account for {DoneWhileWorkingSeconds}s+ but the work "
+                            + $"is still running; restarting the script so the Army moves on. State: {DescribeWorkState()}",
+                        "StallGuard"
+                    );
+                    RequestStallScriptRestart(objectiveName);
+                    return;
+                }
+            }
+            else
+            {
+                doneWhileWorkingSince = null;
+            }
+
+            bool inRecoveryGrace =
+                DateTime.UtcNow - lastStallRecoveryAt < TimeSpan.FromSeconds(Math.Max(5, StallRecoveryGraceSeconds));
+
+            // Only a gain counts: a relog or a turn-in empties the temp items, which is not progress.
+            int? objectiveCount = ReadCountProbe(workProgressProbe);
+            if (objectiveCount != null)
+            {
+                if (lastObjectiveCount == null || (objectiveCount > lastObjectiveCount && !inRecoveryGrace))
+                {
+                    lastObjectiveProgress = DateTime.UtcNow;
+                    loggedObjectiveStall = false;
+                }
+                lastObjectiveCount = objectiveCount;
+            }
+
+            bool objectiveProgressRecent =
+                workProgressProbe == null
+                || lastObjectiveCount == null // quest never readable: no evidence either way
+                || DateTime.UtcNow - lastObjectiveProgress
+                    < TimeSpan.FromMinutes(Math.Max(WorkStallMinutes, MaxWorkWithoutObjectiveProgressMinutes));
+            if (!objectiveProgressRecent && !loggedObjectiveStall)
+            {
+                loggedObjectiveStall = true;
+                Core.Logger(
+                    $"Army objective {objectiveName}: {MaxWorkWithoutObjectiveProgressMinutes} min without objective progress "
+                        + $"(quest items stuck at {objectiveCount?.ToString() ?? "?"}); kills/XP no longer count as progress. State: {DescribeWorkState()}",
+                    "StallGuard"
+                );
+            }
+
             string signature = ReadWorkProgressSignature();
             string hardSignature = ReadHardProgressSignature();
             if (hardSignature != lastHardSignature)
             {
                 lastHardSignature = hardSignature;
                 // A relog reloads the inventory and changes this signature; that is not a reward.
-                if (DateTime.UtcNow - lastStallRecoveryAt >= TimeSpan.FromSeconds(Math.Max(5, StallRecoveryGraceSeconds)))
+                if (!inRecoveryGrace)
                     lastHardProgress = DateTime.UtcNow;
             }
 
             // Monster HP alone counts only for a while: P1 fought Trigoras Phase 2 for 1h22m without a
             // kill (HP kept moving, so no nudge ever fired) while P2-P7 had killed it in 4-16 min.
             bool hardProgressRecent =
-                DateTime.UtcNow - lastHardProgress < TimeSpan.FromMinutes(Math.Max(WorkStallMinutes, MaxFightWithoutRewardMinutes));
+                objectiveProgressRecent
+                && DateTime.UtcNow - lastHardProgress < TimeSpan.FromMinutes(Math.Max(WorkStallMinutes, MaxFightWithoutRewardMinutes));
             bool progressed = signature != lastSignature && hardProgressRecent;
             if (signature != lastSignature)
                 lastSignature = signature;
@@ -1485,6 +1573,55 @@ public class CoreArmyFJ
             // Game state is read from a background thread; a failed read must never look like a stall.
             return Guid.NewGuid().ToString();
         }
+    }
+
+    // Probes run on the StallGuard thread: a failed read must never look like progress or "done".
+    private static int? ReadCountProbe(Func<int?>? probe)
+    {
+        if (probe == null)
+            return null;
+        try
+        {
+            return probe();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool ReadDoneProbe(Func<bool> probe)
+    {
+        try
+        {
+            return probe();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Quest items held toward a quest's turn-in (temp + inventory, each capped at the required
+    /// amount). Read-only, for workProgressProbe; null when the quest is not loaded yet.
+    /// </summary>
+    public int? ReadQuestItemProgress(int questId)
+    {
+        Quest? quest = Bot.Quests.Tree?.FirstOrDefault(q => q.ID == questId);
+        if (quest?.Requirements == null || quest.Requirements.Count == 0)
+            return null;
+
+        int total = 0;
+        foreach (var req in quest.Requirements)
+        {
+            if (req == null)
+                continue;
+            int have = (Bot.TempInv.Items?.Where(i => i != null && i.ID == req.ID).Sum(i => i.Quantity) ?? 0)
+                + (Bot.Inventory.Items?.Where(i => i != null && i.ID == req.ID).Sum(i => i.Quantity) ?? 0);
+            total += Math.Min(have, Math.Max(1, req.Quantity));
+        }
+        return total;
     }
 
     // Rewards only (no monster HP): a kill, drop, quest turn-in or rep gain changes it.
