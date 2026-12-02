@@ -14977,6 +14977,10 @@ public class ArmyFarmerJoeDoAll
         if (!RunDagesScrollFragmentDaily())
             return false;
 
+        // Before VDK too: VDK farms in /terminatemple and /seavoice, which this story opens.
+        if (!RunStep3CAgeOfRuinStory())
+            return false;
+
         if (!RunStep3CVerusDoomKnight())
             return false;
 
@@ -15454,8 +15458,9 @@ public class ArmyFarmerJoeDoAll
     // Voice in the Sea (/seavoice): CoreAOR.FightVoiceInTheSea's mechanic, shared by the farming accounts and the
     // helpers (user, 2026-12-01: replicate it in the helper). On "You will not resist!" every account pauses its
     // skills and uses skill 5 (the Vigil item) until it has the Vigil aura. Reusable for other packet mechanics.
+    // isTemp + turnIn: story fight (9348 "Voice in the Sea Defeated" is a temp item turned in right away).
     private bool RunVoiceInTheSeaStep(CoreBots core, string objectiveName, int questId, string item, int quant,
-        Func<bool> done)
+        Func<bool> done, bool isTemp = false, bool turnIn = false)
     {
         _seaVoiceCapeChecked = false;
         Bot.Flash.FlashCall += SeaVoiceVigilListener;
@@ -15468,8 +15473,11 @@ public class ArmyFarmerJoeDoAll
                         return;
                     PrepareVigilForSeaVoice(core);
                     core.EnsureAccept(questId);
-                    core.AddDrop(item);
-                    core.KillMonster("seavoice", "r2", "Left", "*", item, quant, isTemp: false);
+                    if (!isTemp)
+                        core.AddDrop(item);
+                    core.KillMonster("seavoice", "r2", "Left", "*", item, quant, isTemp: isTemp);
+                    if (turnIn)
+                        core.EnsureComplete(questId);
                 },
                 targetMap: "seavoice",
                 beforeHelp: () => PrepareVigilForSeaVoice(core));
@@ -15543,6 +15551,617 @@ public class ArmyFarmerJoeDoAll
         catch { }
     }
     #endregion
+
+    #region Step 3C: Age of Ruin story (coordinated)
+    // CoreAOR.DoAll (+ its SoW.ManaCradle prerequisite) as synced Army steps, quest by quest, transcribed from the
+    // official CoreAOR/CoreSoW (QuestData.json checked 2026-12-01). Scion of Flames runs AOR.DoAll, Kathool Adept
+    // needs SeaVoice (9348) and King's Echo needs TerminaTemple(true, true) (9851), so it runs once for all three.
+    // Left out on purpose: SoW parts ManaCradle does not call (ShadowWar..Tyndarius) and side/merge quests that
+    // share a slot value with the story quest (8788, 8813, 8815, 9126, 10705, 10735/10736).
+    // Special fights replicate the official mechanic on every account, helpers included (as the VDK Vigil):
+    // Voice in the Sea (Vigil), Cold Thunder (Bananach's Last Will), Flame of the Beyond (zone A/B walk).
+    private bool RunStep3CAgeOfRuinStory()
+    {
+        CoreBots core = CoreBots.Instance;
+        bool NeedsAOR() =>
+            !core.CheckInventory("Scion of Flames", 1, toInv: false)
+            || !core.CheckInventory("Kathool Adept", 1, toInv: false)
+            || (Bot.Player.Level >= 80 && !core.CheckInventory("King's Echo", 1, toInv: false));
+        bool StoryDone(int questId) => !NeedsAOR() || IsStoryQuestDone(questId);
+
+        // Last story quest of each slot (QuestData): SoW 471 (8868) / 488 (9125), Termina+Ashray..Twilight 508 (9268),
+        // YulgarAria 509 (9274), Midnight..SeaVoice 511 (9351), Balemorale..Loughshine 556 (9764),
+        // NaoiseGrave..ColdThunder 557 (9851), Thelima..Aiwass 609 (10384), Albedo..RubedoPeak 616 (10714),
+        // Forge Citrinitas 638 (10734).
+        if (
+            Army.AllPlayersSatisfy(
+                "STEP3C_AOR_ALL_DONE",
+                () => !NeedsAOR()
+                    || new[] { 8868, 9125, 9268, 9274, 9351, 9764, 9851, 10384, 10714, 10734 }.All(IsStoryQuestDone)
+            )
+        )
+            return !Bot.ShouldExit;
+
+        bool Chain(string zone, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"STEP3C_AOR_{zone}", steps, isEnabled: NeedsAOR);
+
+        // Helpers follow "*" when the official monster name carries a trailing space ("Warden Iseul ").
+        CoordinatedStoryStep HuntAny(int questId, string map, ClassType role, (int Id, int Quant)[]? mapItems,
+            params (string Monster, string Item, int Quant)[] hunts) =>
+            new(questId, map, "*", c =>
+            {
+                c.EnsureAccept(questId);
+                foreach ((int id, int quant) in mapItems ?? Array.Empty<(int, int)>())
+                    c.GetMapItem(id, quant, map);
+                foreach ((string monster, string item, int quant) in hunts)
+                    c.HuntMonster(map, monster, item, quant);
+                c.EnsureComplete(questId);
+            }, role);
+
+        (int, int)[] Items(params int[] ids) => ids.Select(id => (id, 1)).ToArray();
+
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+        const ClassType B = ClassType.Boss;
+
+        return
+            // ---- Shadows of War (CoreSoW.ManaCradle chain: RuinedCrown -> ... -> ManaCradle) ----
+            Chain("SOW_RUINEDCROWN",
+                StoryMapItems(8778, "ruinedcrown", 10380, 10382, 10383),
+                StoryHunt(8779, "ruinedcrown", F, null,
+                    ("Mana-Burdened Knight", "Busted Helmet", 7), ("Mana-Burdened Minion", "Brittle Bone", 7)),
+                StoryMapItem(8780, "ruinedcrown", 10384, 6),
+                StoryKill(8781, "ruinedcrown", "Mana-Burdened Mage"),
+                StoryHunt(8782, "ruinedcrown", F, null,
+                    ("Mana-Burdened Knight", "Swordhaven Crest", 7), ("Mana-Burdened Minion", "Shadowscythe Crest", 7)),
+                // 8784 (slot value 6) comes before 8783 (value 7), as in the official.
+                StoryMapItem(8784, "ruinedcrown", 10385, 6),
+                StoryKill(8783, "ruinedcrown", "Frenzied Mana"),
+                StoryKill(8785, "ruinedcrown", "Mana-Burdened Mage"),
+                StoryHunt(8786, "ruinedcrown", F, Items(10386), ("Frenzied Mana", "Frienzied Mana Cleared", 6)),
+                StoryKill(8787, "ruinedcrown", "Calamitous Warlic", B))
+            && Chain("SOW_TIMEKEEP",
+                StoryMapItems(8803, "timekeep", 10455, 10456, 10457),
+                StoryKill(8804, "timekeep", "Decaying Locust"),
+                StoryKill(8805, "timekeep", "Distorted Imp"),
+                StoryMapItem(8806, "timekeep", 10458, 6),
+                StoryKill(8807, "timekeep", "Mana-Burdened Mage"),
+                StoryMapItems(8808, "timekeep", 10459, 10460),
+                StoryKill(8809, "timekeep", "Mumbler"),
+                StoryHunt(8810, "timekeep", F, null,
+                    ("Distorted Imp", "Imp Bones", 7), ("Mana-Burdened Mage", "Mage Quelled", 7)),
+                StoryHunt(8811, "timekeep", F, null,
+                    ("Mumbler", "Mumbler Crushed", 7), ("Decaying Locust", "Locust Smashed", 7)),
+                StoryKill(8812, "timekeep", "Mal-formed Gar", B))
+            && Chain("SOW_STREAMWAR",
+                StoryHunt(8814, "streamwar", F, null, ("Decaying Locust", "Timestream Medal", 5)),
+                StoryKill(8816, "streamwar", "Mumbler"),
+                StoryKill(8817, "streamwar", "Decaying Locust"),
+                StoryKill(8818, "streamwar", "False Wyvern", S),
+                StoryKill(8819, "streamwar", "Second Speaker", B))
+            && Chain("SOW_DEADLINES",
+                StoryMapItem(8859, "deadlines", 10601, 6),
+                StoryHunt(8860, "deadlines", F, Items(10602), ("Frenzied Mana", "Mana Dispelled", 6)),
+                StoryHunt(8861, "deadlines", F, Items(10603, 10604), ("Shadowfall Warrior", "Shadowfall Helm", 7)),
+                StoryHunt(8862, "deadlines", F, Items(10605, 10606), ("Swordhaven Knight", "Knight's Crest", 7)),
+                StoryHunt(8863, "deadlines", F, Items(10607, 10608), ("Shadowfall Warrior", "Shadowfall Bones", 7)),
+                StoryHunt(8864, "deadlines", F, Items(10609, 10610), ("Swordhaven Knight", "Knight's Armaments", 7)),
+                StoryHunt(8865, "deadlines", F, Items(10611, 10612), ("Frenzied Mana", "Mana Dissipated", 6)),
+                StoryHunt(8866, "deadlines", F, Items(10613), ("Chaos Mage", "Mage Hoods", 6)),
+                StoryHunt(8867, "deadlines", F, Items(10614), ("Frenzied Mana", "Mana Cleared", 6)),
+                StoryKill(8868, "deadlines", "Eternal Dragon", B))
+            && Chain("SOW_WORLDSCORE",
+                StoryHunt(8956, "worldscore", S, Items(10877), ("False Wyvern", "Disintegrating Scale", 10)),
+                StoryHunt(8957, "worldscore", F, new[] { (10878, 5) }, ("Elemental Attempt", "Pulsating Mana Residue", 12)),
+                StoryHunt(8958, "worldscore", F, Items(10879), ("Infernal Mockery", "Waxen Horns", 12)),
+                StoryHunt(8959, "worldscore", F, new[] { (10880, 4) }, ("Infernal Mockery", "Infernal Shoved", 10)),
+                StoryHunt(8960, "worldscore", F, Items(10881), ("Elemental Attempt", "Vanquished Elemental", 14)),
+                StoryMapItem(8961, "worldscore", 10882, 4),
+                StoryKill(8962, "worldscore", "Crystalized Mana"),
+                StoryHunt(8963, "worldscore", F, Items(10883), ("Infernal Mockery", "Rubbery Wings", 14)),
+                StoryHunt(8964, "worldscore", F, Items(10884), ("Elemental Attempt", "Sterile Mana", 16)),
+                StoryKill(8965, "worldscore", "Mask of Tranquility", B))
+            // Malgor and The Mainyu: the official uses a Dodge class; here the Army fights them (no dodge).
+            && Chain("SOW_MANACRADLE",
+                StoryKill(9116, "manacradle", "Elemental Attempt"),
+                StoryKill(9117, "manacradle", "Crystalized Mana"),
+                StoryMapItemSet(9118, "manacradle", (11268, 3), (11269, 3)),
+                StoryHunt(9119, "manacradle", F, null,
+                    ("Crystalized Mana", "Crystal Shard", 8), ("Elemental Attempt", "Elemental Drops", 8)),
+                StoryKill(9120, "manacradle", "Dark Tainted Mana"),
+                StoryKill(9121, "manacradle", "Darkness Elemental"),
+                StoryMapItem(9122, "manacradle", 11270, 5),
+                StoryHunt(9123, "manacradle", F, Items(11271),
+                    ("Darkness Elemental", "Dark Shard", 10), ("Dark Tainted Mana", "Dark Residue", 10)),
+                StoryKill(9124, "manacradle", "Malgor", B),
+                StoryKill(9125, "manacradle", "The Mainyu", B))
+
+            // ---- Age of Ruin: Termina Temple + the sea zones ----
+            && Chain("TERMINATEMPLE",
+                StoryHunt(9213, "terminatemple", F, Items(11625, 11626, 11627), ("Termina Defender", "Defender Trained", 7)),
+                StoryHunt(9214, "terminatemple", F, Items(11628, 11629, 11630), ("Clandestine Guard", "Guard Fought", 7)))
+            && Chain("ASHRAY",
+                StoryKill(9225, "ashray", "Kitefin Shark Bait"),
+                StoryHunt(9226, "ashray", F, Items(11663, 11664), ("Ashray Fisherman", "Fisherman's Trident", 4)),
+                StoryKill(9227, "ashray", "Ghostly Eel"),
+                StoryHunt(9228, "ashray", F, Items(11665), ("Stagnant Water", "Elemental Cleared", 8)),
+                StoryHunt(9229, "ashray", F, Items(11666), ("Ashray Fisherman", "Fisherman Repelled", 8)),
+                StoryKill(9230, "ashray", "Kitefin Shark Bait"),
+                StoryHunt(9231, "ashray", F, Items(11667), ("Ghostly Eel", "Excorsized Eel", 8)),
+                StoryHunt(9232, "ashray", F, Items(11668), ("Stagnant Water", "Water Samples", 3)),
+                StoryMapItems(9233, "ashray", 11669, 11670),
+                StoryKill(9234, "ashray", "Seafoam Elemental", B))
+            && Chain("SUNLIGHTZONE",
+                StoryKill(9242, "sunlightzone", "Blighted Water"),
+                StoryKill(9243, "sunlightzone", "Spectral Jellyfish"),
+                StoryHunt(9244, "sunlightzone", F, Items(11705, 11706), ("Blighted Water", "Mopped Water", 6)),
+                StoryHunt(9245, "sunlightzone", F, new[] { (11707, 3) }, ("Spectral Jellyfish", "Jelly Filling", 6)),
+                StoryHunt(9246, "sunlightzone", F, null,
+                    ("Spectral Jellyfish", "Stinging Tentacles", 6), ("Blighted Water", "Grainy Water", 6)),
+                StoryMapItems(9247, "sunlightzone", 11708, 11709, 11710),
+                StoryHunt(9248, "sunlightzone", F, Items(11711), ("Astravian Illusion", "Astravian Dispelled", 10)),
+                StoryHunt(9249, "sunlightzone", F, new[] { (11712, 5) }, ("Infernal Illusion", "Infernal Dispelled", 10)),
+                StoryHunt(9250, "sunlightzone", F, Items(11713), ("Seraphic Illusion", "Seraph Dispelled", 10)),
+                StoryKill(9251, "sunlightzone", "Marine Snow", B))
+            && Chain("TWILIGHTZONE",
+                StoryKill(9258, "twilightzone", "Whale Louse"),
+                StoryKill(9259, "twilightzone", "Polymelia Lamprey"),
+                StoryMapItemSet(9260, "twilightzone", (11749, 1), (11750, 4)),
+                StoryHunt(9261, "twilightzone", F, null,
+                    ("Whale Louse", "Louse Antennae", 6), ("Polymelia Lamprey", "Lamprey Tooth", 6)),
+                StoryMapItems(9262, "twilightzone", 11751, 11752),
+                StoryKill(9263, "twilightzone", "Decay Spirit"),
+                StoryKill(9264, "twilightzone", "Ice Guardian"),
+                StoryMapItems(9265, "twilightzone", 11753, 11754, 11755),
+                StoryHunt(9266, "twilightzone", F, null,
+                    ("Decay Spirit", "Spirit Restrained", 7), ("Ice Guardian", "Guardian Restrained", 7)),
+                StoryHunt(9267, "twilightzone", B, null, ("Leviathan", "Leviathan Fought", 1)),
+                StoryMapItem(9268, "twilightzone", 11756))
+            // Yulgar's Aria (slot 509): part of AOR.DoAll, independent of the zones after it.
+            && Chain("YULGARARIA",
+                StoryKill(9270, "twilightzone", "Polymelia Lamprey"),
+                StoryKill(9271, "sunlightzone", "Blighted Water"),
+                StoryHunt(9272, "sunlightzone", F, null,
+                    ("Infernal Illusion", "Infernal Dispersed", 4), ("Astravian Illusion", "Astravian Dispersed", 4)),
+                StoryKill(9273, "sunlightzone", "Marine Snow", B),
+                StoryHunt(9274, "twilightzone", B, null, ("Leviathan", "Leviathan's Tendril", 3)))
+            && Chain("MIDNIGHTZONE",
+                StoryMapItems(9292, "midnightzone", 11842, 11843, 11844),
+                StoryHunt(9293, "midnightzone", F, Items(11845), ("Polymelia Lamprey", "Lamprey Limb", 8)),
+                StoryHunt(9294, "midnightzone", F, null,
+                    ("Vowed Shadowslayer", "Slayer Subdued", 8), ("Vowed Shadowslayer", "Key Card", 1)),
+                StoryHunt(9295, "midnightzone", F, Items(11846), ("Undead Prisoner", "Prisoner Subdued", 10)),
+                StoryHunt(9296, "midnightzone", F, Items(11847),
+                    ("Undead Prisoner", "Bone Sample", 6), ("Vowed Shadowslayer", "Slayer's Written Vow", 6)),
+                StoryHunt(9297, "midnightzone", F, new[] { (11848, 3) }, ("Shadow Viscera", "Viscera Sample", 6)),
+                StoryKill(9298, "midnightzone", "Venerated Wraith"),
+                StoryHunt(9299, "midnightzone", F, null,
+                    ("Shadow Viscera", "Shadow Captured", 7), ("Venerated Wraith", "Wraith Appeased", 7)),
+                StoryMapItemSet(9300, "midnightzone", (11849, 4), (11850, 1)),
+                StoryHunt(9301, "midnightzone", B, null, ("Sparagmos", "Sparagmos A.I. Defeated", 1)))
+            && Chain("ABYSSALZONE",
+                StoryHunt(9306, "abyssalzone", F, Items(11914), ("Kitefin Shark Bait", "Shark Fin", 8)),
+                StoryMapItemSet(9307, "abyssalzone", (11893, 6), (11894, 1)),
+                StoryKill(9308, "abyssalzone", "Blighted Water"),
+                StoryHunt(9309, "abyssalzone", F, new[] { (11895, 3) }, ("Shadow Viscera", "Shadow Sample", 7)),
+                StoryHunt(9310, "abyssalzone", F, null,
+                    ("Shadow Viscera", "Shadow Organs", 6), ("Blighted Water", "Decayed Elemental Gem", 6)),
+                StoryHunt(9311, "abyssalzone", F, Items(11896), ("Foam Scavenger", "Foamy Residue", 10)),
+                StoryMapItemSet(9312, "abyssalzone", (11897, 6), (11898, 1)),
+                StoryKill(9313, "abyssalzone", "Necro Adipocere"),
+                StoryHunt(9314, "abyssalzone", F, Items(11899),
+                    ("Necro Adipocere", "Necro Wax", 3), ("Foam Scavenger", "Scavenger Tentacle", 7)),
+                StoryHunt(9315, "abyssalzone", B, null, ("The Ashray", "The Ashray Vanquished", 1)))
+            && Chain("DEEPWATER",
+                StoryHunt(9329, "trenchobserve", F, Items(11975), ("Venerated Wraith", "Wraith I.D Card", 8)),
+                StoryHunt(9330, "trenchobserve", F, Items(11976), ("Seabase Turret", "Turret Screws", 8)),
+                StoryMapItem(9331, "trenchobserve", 11977, 4),
+                StoryKill(9332, "trenchobserve", "Venerated Wraith"),
+                StoryHunt(9333, "trenchobserve", F, new[] { (11978, 4) }, ("Seabase Turret", "Turret Disarmed", 6)),
+                StoryMapItemSet(9334, "trenchobserve", (11979, 1), (11981, 1), (11980, 2)),
+                StoryKill(9335, "trenchobserve", "Sea Spirit"),
+                StoryKill(9336, "trenchobserve", "Necro Adipocere"),
+                StoryHunt(9337, "trenchobserve", F, Items(11982),
+                    ("Necro Adipocere", "Waxen Limb", 3), ("Sea Spirit", "Spirit Stinger", 7)),
+                StoryHunt(9338, "trenchobserve", B, null, ("Lady Noelle", "Lady Noelle Defeated", 1)))
+            && RunVoiceInTheSeaStep(core, "STEP3C_AOR_9348_VOICE_IN_THE_SEA", 9348, "Voice in the Sea Defeated", 1,
+                () => StoryDone(9348), isTemp: true, turnIn: true)
+            && Chain("TERMINA_MOPPING_UP", StoryMapItems(9351, "terminatemple", 12050, 12051))
+
+            // ---- Age of Ruin: Skye / Glacera arc ----
+            && Chain("BALEMORALE",
+                StoryMapItem(9719, "balemorale", 12933),
+                StoryKill(9720, "balemorale", "Lightguard Paladin"),
+                StoryKill(9721, "balemorale", "Noble's Knight"),
+                StoryMapItems(9722, "balemorale", 13177, 13178),
+                StoryHunt(9723, "balemorale", F, Items(13179, 13180), ("Chaos Spider", "Spider Legs", 128)),
+                StoryCellHunt(9724, "balemorale", F, ("r13", "Left", "*", "Chaotic Shard", 50)),
+                StoryMapItemSet(9725, "balemorale", (13181, 5), (13182, 1)),
+                StoryHunt(9726, "balemorale", F, Items(13183),
+                    ("Chaos Spider", "Chaotic Venom", 9), ("Chaos Crystal", "Violet Core", 9)),
+                StoryKill(9727, "balemorale", "Skye Warrior"),
+                StoryMapItemSet(9728, "balemorale", (13184, 7), (13185, 1)),
+                StoryHunt(9729, "balemorale", B, null, ("Queen Victoria", "Queen Victoria Defeated", 1)))
+            && Chain("CASTLEEBLANA",
+                StoryKill(9732, "castleeblana", "Skye Warrior"),
+                StoryMapItemSet(9733, "castleeblana", (13202, 5), (13203, 1)),
+                StoryKill(9734, "castleeblana", "Skye Executor"),
+                StoryHunt(9735, "castleeblana", F, Items(13204),
+                    ("Skye Warrior", "Warrior's Shockstone", 6), ("Skye Executor", "Executor's Shockstone", 9)),
+                StoryKill(9736, "castleeblana", "Bananach Raven"),
+                StoryHunt(9737, "castleeblana", F, Items(13205), ("Fear Gorta", "Gorta Rag", 10)),
+                StoryHunt(9738, "castleeblana", F, Items(13206),
+                    ("Fear Gorta", "Hunger Leaves", 9), ("Bananach Raven", "Electrified Feather", 9)),
+                StoryMapItems(9739, "castleeblana", 13207, 13208),
+                StoryKill(9740, "castleeblana", "Skye Warrior"),
+                StoryKill(9741, "castleeblana", "Warden Indradeep", B))
+            && Chain("LOUGHSHINE",
+                StoryHunt(9755, "loughshine", F, Items(13273), ("Skye Cailleach", "Cailleach's Shockstone", 5)),
+                StoryKill(9756, "loughshine", "Scorched Elder Yew"),
+                StoryMapItemSet(9757, "loughshine", (13274, 5), (13275, 1)),
+                StoryHunt(9758, "loughshine", F, null,
+                    ("Skye Cailleach", "Cailleach's Twine", 3), ("Scorched Elder Yew", "Yew Aril", 3)),
+                StoryMapItem(9759, "loughshine", 13276),
+                StoryKill(9760, "loughshine", "Skye Executor"),
+                StoryHunt(9761, "loughshine", F, Items(13277), ("Energy Elemental", "Electric Plasma", 12)),
+                StoryMapItemSet(9762, "loughshine", (13278, 5), (13279, 1)),
+                StoryHunt(9763, "loughshine", F, Items(13280),
+                    ("Skye Executor", "Executor's Initials", 8), ("Energy Elemental", "Energy Core", 8)),
+                StoryKill(9764, "loughshine", "Warden Iseul", B))
+            // 9774 (slot value 3) before 9770 (value 4), as in the official.
+            && Chain("NAOISEGRAVE",
+                StoryHunt(9768, "naoisegrave", F, Items(13296), ("Bananach Raven", "Corvus Feather", 10)),
+                StoryHunt(9769, "naoisegrave", F, Items(13297), ("Energy Elemental", "Overdriven Electron", 10)),
+                StoryMapItems(9774, "naoisegrave", 13298, 13299),
+                StoryHunt(9770, "naoisegrave", F, Items(13300),
+                    ("Energy Elemental", "Frozen Lightning", 6), ("Bananach Raven", "Warm Raven Tear", 10)),
+                StoryKill(9771, "naoisegrave", "Ice Guardian"),
+                StoryKill(9772, "naoisegrave", "Bone Dragonling"),
+                HuntAny(9773, "naoisegrave", B, Items(13301), ("Warden Iseul ", "Iseul's Mask", 1)),
+                StoryKill(9775, "naoisegrave", "Ice Guardian"),
+                StoryKill(9776, "naoisegrave", "Bone Dragonling"),
+                StoryKill(9777, "naoisegrave", "Volgritian", B))
+            && Chain("LIATARAHILL",
+                StoryKill(9805, "liatarahill", "Undead Garde"),
+                StoryKill(9806, "liatarahill", "Garde Wraith"),
+                HuntAny(9807, "liatarahill", F, null,
+                    ("Undead Garde ", "Garde's Sprouts", 6), ("Garde Wraith", "Wraith's Breath", 12)),
+                StoryMapItems(9808, "liatarahill", 13364, 13365),
+                StoryKill(9809, "liatarahill", "King Duncan", B),
+                HuntAny(9810, "liatarahill", F, Items(13368),
+                    ("Undead Garde ", "Garde's Bones", 50), ("Garde Wraith", "Wraith's Soul", 3)),
+                StoryHunt(9811, "liatarahill", F, Items(13366), ("Ice Guardian", "Icy Fractal", 3)),
+                StoryKill(9812, "liatarahill", "Skye Cailleach"),
+                StoryHunt(9813, "liatarahill", F, Items(13367),
+                    ("Ice Guardian", "Frozen Blessing", 12), ("Skye Cailleach", "Cailleach's Mask", 9)),
+                StoryKill(9814, "liatarahill", "Warden Illaria", B))
+            && Chain("CASTLEGAHERIS",
+                HuntAny(9819, "castlegaheris", F, Items(13378), ("Energy Elemental ", "Electronic Gem", 18)),
+                StoryKill(9820, "castlegaheris", "Ice Guardian"),
+                StoryMapItems(9821, "castlegaheris", 13379, 13380, 13381),
+                HuntAny(9822, "castlegaheris", F, null,
+                    ("Energy Elemental ", "Shock Enhancer", 9), ("Ice Guardian", "Frozen Eye", 9)),
+                StoryKill(9823, "castlegaheris", "Dark Cage"),
+                StoryKill(9824, "castlegaheris", "Glacial Crystal"),
+                StoryKill(9825, "castlegaheris", "Elemental Hybrid"),
+                StoryMapItems(9826, "castlegaheris", 13382, 13383),
+                StoryHunt(9827, "castlegaheris", F, null,
+                    ("Glacial Crystal", "Glaceran Ice", 32), ("Elemental Hybrid", "Hybrid Remnants", 32)),
+                StoryKill(9828, "castlegaheris", "Thundersnow Storm", B))
+            && Chain("COLDTHUNDER", StoryMapItem(9832, "coldthunder", 13403))
+            && RunColdThunderStep(core, () => StoryDone(9833))
+            && Chain("TERMINA_TELL_TALE_HEART", StoryMapItems(9851, "terminatemple", 13541, 13542))
+
+            // ---- Age of Ruin: the alchemy arc (Thelima City .. Forge Citrinitas) ----
+            && Chain("THELIMACITY",
+                StoryMapItems(10347, "thelimacity", 14770, 14771),
+                StoryQuestHunt(10348, "thelimacity", "Noelle Knight"),
+                StoryMapItems(10349, "thelimacity", 14772, 14773),
+                StoryHunt(10350, "thelimacity", F, null,
+                    ("Drow Soldier", "Black Glass Pendant", 9), ("Dwarven Aegis", "Golden Ram Horn", 9)),
+                new(10351, "thelimacity", "Maleno Match", c =>
+                {
+                    c.EnsureAccept(10351);
+                    c.GetMapItem(14774, 1, "thelimacity");
+                    c.KillMonster("thelimacity", "r9", "Left", "Maleno Match", "Ashen Key");
+                    c.EnsureComplete(10351);
+                }),
+                StoryMapItem(10352, "thelimacity", 14775, 4),
+                StoryQuestHunt(10353, "thelimacity", "Maleno Elemental", S),
+                StoryQuestHunt(10354, "thelimacity", "Maleno Match"),
+                StoryHunt(10355, "thelimacity", S, null,
+                    ("Maleno Elemental", "Black Flame", 3), ("Maleno Match", "Burnt Hair", 12)),
+                StoryQuestHunt(10356, "thelimacity", "Flame of Maleno", B))
+            && Chain("MOUNTMALENO",
+                StoryHunt(10359, "mountmaleno", F, Items(14805), ("Soul Raven", "Soul Song", 15)),
+                StoryQuestHunt(10360, "mountmaleno", "Maleno Match"),
+                StoryMapItemSet(10361, "mountmaleno", (14806, 1), (14807, 5)),
+                StoryHunt(10362, "mountmaleno", F, null,
+                    ("Soul Raven", "Soul Feather", 6), ("Maleno Match", "Burnt Letters", 9)),
+                StoryMapItems(10363, "mountmaleno", 14808, 14809),
+                StoryHunt(10364, "mountmaleno", F, Items(14810), ("Maleno Elemental", "Maleno Steel", 6)),
+                StoryHunt(10365, "mountmaleno", F, Items(14811), ("Draconian Bandit", "Putrefied Scale", 15)),
+                StoryMapItem(10366, "mountmaleno", 14812),
+                StoryHunt(10367, "mountmaleno", S, null,
+                    ("Draconian Bandit", "Fused Hoard Coins", 9), ("Maleno Elemental", "Black Lead", 3)),
+                StoryQuestHunt(10368, "mountmaleno", "Idalion", B))
+            && Chain("SANCTUARYAIWASS",
+                StoryKill(10375, "sanctuaryaiwass", "Dove"),
+                StoryKill(10376, "sanctuaryaiwass", "Albedo Elemental"),
+                StoryKill(10377, "sanctuaryaiwass", "Albedo Match"),
+                StoryHunt(10378, "sanctuaryaiwass", F, Items(14865, 14866), ("Leonal", "Leonal's Dream", 15)),
+                StoryHunt(10379, "sanctuaryaiwass", S, Items(14867), ("Crystal Prima", "Salt Sigil", 1)),
+                StoryHunt(10380, "sanctuaryaiwass", F, Items(14868), ("Albedo Elemental", "Albedo Materia", 1)),
+                StoryKill(10381, "sanctuaryaiwass", "Albedo Match"),
+                new(10382, "sanctuaryaiwass", "*", c =>
+                {
+                    c.EnsureAccept(10382);
+                    c.HuntMonster("sanctuaryaiwass", "Mercury Prima", "Mercury Sigil", 1);
+                    c.KillMonster("sanctuaryaiwass", "r9", "Top", "*", "Sulfur Sigil", 1);
+                    c.EnsureComplete(10382);
+                }, S),
+                StoryMapItemSet(10383, "sanctuaryaiwass", (14869, 8), (14870, 1)),
+                StoryKill(10384, "sanctuaryaiwass", "Anima Animus Aiwass", B))
+            && Chain("FORGEALBEDO",
+                StoryQuestHunt(10413, "forgealbedo", "Albedo Elemental"),
+                StoryMapItems(10414, "forgealbedo", 14959, 14960, 14961),
+                StoryHunt(10415, "forgealbedo", F, Items(14962), ("Defensive Turret", "Turret Logic Module", 18)),
+                StoryHunt(10416, "forgealbedo", F, new[] { (14963, 4) }, ("Runehawk Husk", "Runehawk Student ID", 12)),
+                StoryHunt(10417, "forgealbedo", F, new[] { (14964, 4) }, ("Collapsed Husk", "Husk's Stained ID", 3)),
+                StoryQuestHunt(10418, "forgealbedo", "Albedo Match"),
+                StoryQuestHunt(10419, "forgealbedo", "Defense Droid", S),
+                StoryHunt(10420, "forgealbedo", F, new[] { (14965, 6) }, ("Defensive Turret", "Blastproof Shell", 12)),
+                StoryHunt(10421, "forgealbedo", F, null,
+                    ("Defensive Turret", "Active Fuel Cell", 6), ("Defense Droid", "Rapid Cooling Fluid", 9)),
+                StoryQuestHunt(10422, "forgealbedo", "Flame of Albedo", B))
+            && Chain("FORTLUMA",
+                StoryQuestHunt(10609, "fortluma", "Citrinitas Elemental", S, (15542, 1)),
+                StoryQuestHunt(10610, "fortluma", "Luma Lifeform", F, (15543, 1)),
+                StoryMapItems(10611, "fortluma", 15544, 15545),
+                StoryQuestHunt(10612, "fortluma", "Lightguard Elite"),
+                new(10613, "fortluma", "*", c =>
+                {
+                    c.EnsureAccept(10613);
+                    c.HuntMonsterMapID("fortluma", 10, "Astero's Aurum");
+                    c.EnsureComplete(10613);
+                }, S),
+                new(10614, "fortluma", "*", c =>
+                {
+                    c.EnsureAccept(10614);
+                    c.HuntMonster("fortluma", "Lightguard Elite", "Elite Promotion Notice", 6);
+                    c.HuntMonster("fortluma", "Citrinitas Elemental", "Cloudy Citrine", 2);
+                    c.GetMapItem(15546, 1, "fortluma");
+                    c.EnsureComplete(10614);
+                    // The turn-in plays a cutscene in a "Cut" cell (official).
+                    Bot.Sleep(2500);
+                    if (Bot.Player.Cell?.Contains("Cut") == true)
+                        c.JumpWait();
+                }, S),
+                new(10615, "fortluma", "Citrinitas Match", c =>
+                {
+                    c.EnsureAccept(10615);
+                    c.HuntMonster("fortluma", "Citrinitas Match", "Calcified Eyes", 18);
+                    c.GetMapItem(15547, 1, "fortluma");
+                    c.EnsureComplete(10615);
+                }),
+                StoryQuestHunt(10616, "fortluma", "Luma Dragon Twins", B),
+                new(10617, "fortluma", "*", c =>
+                {
+                    c.EnsureAccept(10617);
+                    c.KillMonster("fortluma", "r10", "Left", "*", "Dark Azoth", 6);
+                    c.GetMapItem(15548, 1, "fortluma");
+                    c.EnsureComplete(10617);
+                }, S),
+                new(10618, "fortluma", "Flame of Citrinitas", c =>
+                {
+                    c.EnsureAccept(10618);
+                    c.HuntMonsterQuest(10618, "fortluma", "Flame of Citrinitas");
+                    Bot.Sleep(2500);
+                    c.JumpWait();
+                }, B))
+            && Chain("WARWICKFOREST",
+                StoryQuestHunt(10678, "warwickforest", "Black Phoenix", S, (15656, 1)),
+                StoryQuestHunt(10679, "warwickforest", "Rubedo Elemental", S, (15657, 1)),
+                StoryQuestHunt(10680, "warwickforest", "Charred Remnant", S),
+                StoryQuestHunt(10681, "warwickforest", "Rubedo Elemental", S, (15658, 1)),
+                StoryCellMapHunt(10682, "warwickforest", 15659, "r8", "Smoldering Ashes", 6),
+                StoryQuestHunt(10683, "warwickforest", "Rubedo Match", S, (15660, 1)),
+                StoryCellMapHunt(10684, "warwickforest", 15661, "r2", "Philosopher's Eye", 15),
+                StoryMapItem(10685, "warwickforest", 15662, 5),
+                StoryQuestHunt(10686, "warwickforest", "Idea of a Champion", B),
+                StoryQuestHunt(10687, "warwickforest", "Flame of Rubedo", B))
+            && Chain("MAGNUMOPUS", StoryMapItem(10703, "magnumopus", 15703))
+            && RunFlameOfTheBeyondStep(core, () => StoryDone(10704))
+            && Chain("RUBEDOPEAK", StoryKill(10714, "rubedopeak", "Rubedo Match"))
+            && Chain("FORGECITRINITAS",
+                StoryQuestHunt(10725, "forgecitrinitas", "Citrinitas Elemental"),
+                StoryMapItems(10726, "forgecitrinitas", 15820, 15821),
+                StoryQuestHunt(10727, "forgecitrinitas", "Defensive Turret"),
+                StoryQuestHunt(10728, "forgecitrinitas", "Luma Lifeform"),
+                StoryMapItem(10729, "forgecitrinitas", 15822),
+                StoryQuestHunt(10730, "forgecitrinitas", "Defense Droid"),
+                StoryQuestHunt(10731, "forgecitrinitas", "Citrinitas Match"),
+                StoryQuestHunt(10732, "forgecitrinitas", "Luma Lifeform"),
+                StoryMapItems(10733, "forgecitrinitas", 15823, 15824, 15825),
+                StoryQuestHunt(10734, "forgecitrinitas", "Clematis", B));
+
+        // Map item first, then a KillMonster in a fixed cell (WarWick Forest 10682/10684).
+        CoordinatedStoryStep StoryCellMapHunt(int questId, string map, int mapItemId, string cell, string item, int quant) =>
+            new(questId, map, "*", c =>
+            {
+                c.EnsureAccept(questId);
+                c.GetMapItem(mapItemId, 1, map);
+                c.KillMonster(map, cell, "Left", "*", item, quant);
+                c.EnsureComplete(questId);
+            }, S);
+    }
+
+    // Cold Thunder (/coldthunder r3), CoreAOR.ColdThunderBoss: a Shriekward Potion once, then "Bananach's Last Will"
+    // in the potion slot, used every time the boss sends "The skies rumble. Prepare yourself!". The official warns
+    // the fight is unstable solo: every account (helpers too) runs the potion mechanic.
+    private bool RunColdThunderStep(CoreBots core, Func<bool> done)
+    {
+        _coldThunderPotionsReady = false;
+        Bot.Flash.FlashCall += ColdThunderPotionListener;
+        try
+        {
+            return RunCoordinatedCombatStep("STEP3C_AOR_9833_COLD_THUNDER", done, done, "*", ClassType.Boss,
+                () =>
+                {
+                    if (done())
+                        return;
+                    PrepareColdThunderPotions(core);
+                    core.EnsureAccept(9833);
+                    core.KillMonster("coldthunder", "r3", "Spawn", "*", "Cold Thunder Defeated");
+                    core.EnsureComplete(9833);
+                },
+                targetMap: "coldthunder",
+                beforeHelp: () => PrepareColdThunderPotions(core));
+        }
+        finally
+        {
+            Bot.Flash.FlashCall -= ColdThunderPotionListener;
+            _coldThunderPotionsReady = false;
+        }
+    }
+
+    private bool _coldThunderPotionsReady;
+    private int _coldThunderPotionRunning;
+
+    private void PrepareColdThunderPotions(CoreBots core)
+    {
+        if (!_coldThunderPotionsReady)
+        {
+            _coldThunderPotionsReady = true;
+            // Official buys 99 Shriekward and 1000 Bananach's Last Will per run (user OK'd the 1000, 2026-12-01).
+            if (!core.CheckInventory("Shriekward Potion"))
+                core.BuyItem("mirrorportal", 774, "Shriekward Potion", 99);
+            core.Equip("Shriekward Potion");
+            Bot.Wait.ForItemEquip("Shriekward Potion");
+            core.Sleep();
+            core.UsePotion();
+            if (!core.CheckInventory("Bananach's Last Will", 10))
+                core.BuyItem("coldthunder", 2467, "Bananach's Last Will", 1000);
+        }
+
+        if (Bot.Inventory.IsEquipped("Bananach's Last Will"))
+            return;
+        core.Equip("Bananach's Last Will");
+        if (!Bot.Inventory.IsEquipped("Bananach's Last Will"))
+            core.Logger("Cold Thunder: Bananach's Last Will could not be equipped.");
+    }
+
+    private void ColdThunderPotionListener(string name, object[] args)
+    {
+        try
+        {
+            if (name != "pext" || args.Length == 0)
+                return;
+            string rawPacket = args[0]?.ToString() ?? string.Empty;
+            if (rawPacket.IndexOf("The skies rumble. Prepare yourself!", StringComparison.OrdinalIgnoreCase) < 0)
+                return;
+            if (System.Threading.Interlocked.Exchange(ref _coldThunderPotionRunning, 1) == 1)
+                return;
+
+            Bot.Skills.Pause();
+            CoreBots.Instance.Logger("Cold Thunder: the skies rumble, using Bananach's Last Will.");
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    // Official retries until the aura shows, with no timeout; 10s keeps the skills from freezing.
+                    DateTime until = DateTime.Now.AddSeconds(10);
+                    while (!Bot.ShouldExit && Bot.Player.Alive && !Bot.Self.HasActiveAura("Bananach's Last Will")
+                        && DateTime.Now < until)
+                    {
+                        Bot.Combat.CancelAutoAttack();
+                        CoreBots.Instance.UsePotion();
+                        System.Threading.Thread.Sleep(200);
+                    }
+                }
+                finally
+                {
+                    Bot.Skills.Resume();
+                    System.Threading.Interlocked.Exchange(ref _coldThunderPotionRunning, 0);
+                }
+            });
+        }
+        catch { }
+    }
+
+    // Flame of the Beyond (/magnumopus r2, quest 10704), CoreAOR.MagnumOpus: on a zoneSet A/B event walk into the
+    // safe box. Listener stays on for the whole objective so helpers dodge too.
+    private bool RunFlameOfTheBeyondStep(CoreBots core, Func<bool> done)
+    {
+        Bot.Events.ExtensionPacketReceived -= FlameOfTheBeyondZoneListener;
+        Bot.Events.ExtensionPacketReceived += FlameOfTheBeyondZoneListener;
+        try
+        {
+            return RunCoordinatedCombatStep("STEP3C_AOR_10704_FLAME_OF_THE_BEYOND", done, done, "*", ClassType.Boss,
+                () =>
+                {
+                    if (done())
+                        return;
+                    core.EnsureAccept(10704);
+                    while (!Bot.ShouldExit && !Bot.TempInv.Contains("Flame of the Beyond Defeated"))
+                    {
+                        if (!string.Equals(Bot.Map?.Name, "magnumopus", StringComparison.OrdinalIgnoreCase))
+                            core.Join("magnumopus");
+                        if (Bot.Player.Cell != "r2")
+                            core.Jump("r2", "Bottom");
+                        Bot.Combat.Attack("*");
+                        Bot.Sleep(200);
+                    }
+                    core.EnsureComplete(10704);
+                },
+                targetMap: "magnumopus");
+        }
+        finally
+        {
+            Bot.Events.ExtensionPacketReceived -= FlameOfTheBeyondZoneListener;
+        }
+    }
+
+    private void FlameOfTheBeyondZoneListener(dynamic packet)
+    {
+        try
+        {
+            if (
+                Bot.ShouldExit
+                || Bot.Player?.Alive != true
+                || !string.Equals(Bot.Map?.Name, "magnumopus", StringComparison.OrdinalIgnoreCase)
+                || packet?["params"]?.type?.ToString() != "json"
+            )
+                return;
+
+            dynamic data = packet["params"].dataObj;
+            if (data?.cmd?.ToString() != "event")
+                return;
+            string? zoneSet = data?.args?.zoneSet?.ToString();
+            if (string.IsNullOrEmpty(zoneSet))
+                return;
+
+            float px = Bot.Player.X;
+            float py = Bot.Player.Y;
+            int minX, maxX, minY, maxY;
+            // Official safe boxes: zone A -> right box, zone B -> left box.
+            if (string.Equals(zoneSet, "A", StringComparison.OrdinalIgnoreCase))
+                (minX, maxX, minY, maxY) = (550, 678, 339, 465);
+            else if (string.Equals(zoneSet, "B", StringComparison.OrdinalIgnoreCase))
+                (minX, maxX, minY, maxY) = (211, 426, 359, 445);
+            else
+                return;
+
+            if (px >= minX && px <= maxX && py >= minY && py <= maxY)
+                return;
+
+            int x = Random.Shared.Next(minX, maxX);
+            int y = Random.Shared.Next(minY, maxY);
+            System.Threading.Tasks.Task.Run(() => Bot.Player.WalkTo(x, y));
+        }
+        catch { }
+    }
+    #endregion Step 3C: Age of Ruin story
 
     private bool RunStep3CForgeCapes()
     {
@@ -17988,6 +18607,45 @@ public class ArmyFarmerJoeDoAll
 
     private static CoordinatedStoryStep StoryMapItems(int questId, string map, params int[] mapItemIds) =>
         new(questId, map, "*", () => Story.MapItemQuest(questId, map, mapItemIds), isCombat: false);
+
+    // Map items with different quantities in one quest (the official calls MapItemQuest twice on the same quest).
+    private static CoordinatedStoryStep StoryMapItemSet(int questId, string map, params (int Id, int Quant)[] mapItems) =>
+        new(
+            questId,
+            map,
+            "*",
+            core =>
+            {
+                core.EnsureAccept(questId);
+                foreach ((int id, int quant) in mapItems)
+                    core.GetMapItem(id, quant, map);
+                core.EnsureComplete(questId);
+            },
+            isCombat: false
+        );
+
+    // CoreBots.HuntMonsterQuest (every requirement from one monster), after optional map items. Uses the
+    // map/monster overload on purpose: the tuple overload equips its own ClassType over the Army loadout.
+    private static CoordinatedStoryStep StoryQuestHunt(
+        int questId,
+        string map,
+        string monster,
+        ClassType role = ClassType.Farm,
+        params (int Id, int Quant)[] mapItems
+    ) =>
+        new(
+            questId,
+            map,
+            monster,
+            core =>
+            {
+                core.EnsureAccept(questId);
+                foreach ((int id, int quant) in mapItems)
+                    core.GetMapItem(id, quant, map);
+                core.HuntMonsterQuest(questId, map, monster);
+            },
+            role
+        );
 
     // Accept, optional map items, hunts in order, turn in.
     private static CoordinatedStoryStep StoryHunt(
