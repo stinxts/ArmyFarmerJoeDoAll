@@ -2686,30 +2686,29 @@ public class CoreArmyFJ
             return false;
         }
 
-        // If the client loaded a gated map SWF before quest-tree/achievement bypasses were
-        // applied (e.g., /wolfwing Dracowerepyre gate or /doomvault cutscenes), reload via
-        // /whitemap with bypasses active at most once per target+cell before falling back to sleep mode.
+        // The helper is on the teammate's map and room but the cell jump failed. Usually the
+        // teammate just moved (its farm loop hops cells looking for live monsters once the cell
+        // is cleared): the next pass reads its new cell and jumps again. This used to reload via
+        // /whitemap and then put the helper in sleep mode, so a helper that found the monsters
+        // dead ended parked in /whitemap instead of staying with the teammate (user report,
+        // 2026-12-02). A helper never leaves the teammate's room for this: it stays and retries.
+        int jumpFails = failedSameMapJumpCounts.TryGetValue(normalizedTarget, out int prevJumpFails) ? prevJumpFails + 1 : 1;
+        failedSameMapJumpCounts[normalizedTarget] = jumpFails;
+
+        // Only a cell that keeps refusing the jump while the teammate stays in it can be a gated
+        // map SWF loaded before the quest-tree/achievement bypasses (/wolfwing Dracowerepyre gate,
+        // /doomvault cutscenes). Reload the SAME room in place (no /whitemap), once per cell.
         string reloadKey = $"{normalizedTarget}:{currentMap}:{targetCell}";
-        if (!string.IsNullOrEmpty(currentMap) && !IsSoloOnlyMap(currentMap) && attemptedBypassReloadCells.Add(reloadKey))
+        if (
+            jumpFails >= 4
+            && !string.IsNullOrEmpty(currentMap)
+            && !IsSoloOnlyMap(currentMap)
+            && attemptedBypassReloadCells.Add(reloadKey)
+        )
         {
-            Core.Logger(
-                $"Map '{currentMap}' blocked cell jump to '{targetCell}'; reloading via /whitemap with access bypass.",
-                "CoordinateFollowAndCombat"
-            );
-            TryJoinWhitemapQuick();
-            EnsureMapAccessBypass(currentMap);
-            LeaveCombatBeforeMapChange();
-            Bot.Player.Goto(normalizedTarget);
-            Bot.Wait.ForTrue(() => (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget)) || HelpTargetFinished(), 20);
+            ReloadCurrentRoomForHelp(normalizedTarget, currentMap!, targetCell);
             if (HelpTargetFinished())
                 return false;
-            if (!Bot.Map.PlayerExists(normalizedTarget) || string.Equals(Bot.Map?.Name, "whitemap", StringComparison.OrdinalIgnoreCase))
-            {
-                JoinMapForHelp(currentMap!);
-                Bot.Wait.ForTrue(() => (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget)) || HelpTargetFinished(), 20);
-                if (HelpTargetFinished())
-                    return false;
-            }
             EnsureMapAccessBypass(currentMap);
             if (Bot.Map.TryGetPlayer(normalizedTarget, out var playerAfterReload) && playerAfterReload != null)
             {
@@ -2723,15 +2722,47 @@ public class CoreArmyFJ
             }
         }
 
-        if (Bot.Player.Cell != targetCell && unreachableHelperTargets.Add(normalizedTarget))
+        if (jumpFails % 10 == 0)
         {
             Core.Logger(
-                $"Map '{currentMap}' cell '{targetCell}' remains inaccessible after bypass check; putting helper in sleep mode for '{normalizedTarget}'.",
+                $"Map '{currentMap}': cell jump to teammate '{normalizedTarget}' in '{targetCell}' failed {jumpFails}x; staying in this room and retrying.",
                 "CoordinateFollowAndCombat"
             );
         }
 
+        Bot.Sleep(300);
         return Bot.Player.Cell == targetCell;
+    }
+
+    // Rejoins the exact room the helper is in (same map, same private room number), so the map
+    // SWF reloads with the access bypasses applied, without ever passing through /whitemap.
+    private void ReloadCurrentRoomForHelp(string normalizedTarget, string currentMap, string targetCell)
+    {
+        int room = GetCurrentRoomNumber();
+        string joinTarget = room > 0 ? $"{currentMap}-{room}" : currentMap;
+        Core.Logger(
+            $"Map '{currentMap}' keeps refusing the jump to '{targetCell}'; reloading '/{joinTarget}' in place with access bypass.",
+            "CoordinateFollowAndCombat"
+        );
+
+        EnsureMapAccessBypass(currentMap);
+        LeaveCombatBeforeMapChange();
+        Bot.Map.Join(joinTarget, "Enter", "Spawn", ignoreCheck: true, autoCorrect: false);
+        Bot.Wait.ForTrue(
+            () => (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget)) || HelpTargetFinished() || Bot.ShouldExit,
+            20
+        );
+
+        // The rejoin did not bring us back next to the teammate: follow it directly.
+        if (!HelpTargetFinished() && !Bot.Map.PlayerExists(normalizedTarget))
+        {
+            LeaveCombatBeforeMapChange();
+            Bot.Player.Goto(normalizedTarget);
+            Bot.Wait.ForTrue(
+                () => (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget)) || HelpTargetFinished() || Bot.ShouldExit,
+                20
+            );
+        }
     }
 
     private volatile bool _helperSeaVoiceChargeDetected;
