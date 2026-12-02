@@ -2736,11 +2736,62 @@ public class CoreArmyFJ
         }
     }
 
+    // Fake Lv 100, client side only, on the XP/CP grind maps AFJ levels and ranks in: their cell gates
+    // ("You should level up before entering this area") read world.myAvatar.objData.intLevel, so every
+    // account can follow its teammates there. Bot.Player.Level reads dataLeaf.intLevel (server data)
+    // first, so real level checks are unaffected (official Farm.IcestormArena sends the same packet and
+    // keeps looping on Bot.Player.Level). A map join reloads objData, so it is re-sent after every
+    // change to one of these maps and before helper joins/jumps there.
+    private const string FakeLevelPacket =
+        "{\"t\":\"xt\",\"b\":{\"r\":-1,\"o\":{\"cmd\":\"levelUp\",\"intExpToLevel\":\"0\",\"intLevel\":100}}}";
+
+    private static readonly HashSet<string> FakeLevelMaps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "icestormarena",
+        "icestormunder",
+        "battlegrounde",
+    };
+
+    private bool HasFakeLevelBypass()
+    {
+        try
+        {
+            return Bot.Flash.GetGameObject<int>("world.myAvatar.objData.intLevel") >= 100;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Sends the fake Lv 100 when <paramref name="mapName"/> (default: the loaded map) is an XP/CP grind map.</summary>
+    public void EnsureFakeLevelBypass(string? mapName = null)
+    {
+        try
+        {
+            string? normalized = NormalizeMapKey(mapName ?? Bot.Map?.Name);
+            if (string.IsNullOrEmpty(normalized) || !FakeLevelMaps.Contains(normalized))
+                return;
+            if (!Bot.Player.LoggedIn || Bot.Player.Level >= 100 || HasFakeLevelBypass())
+                return;
+            Bot.Send.ClientPacket(FakeLevelPacket, type: "json");
+        }
+        catch { }
+    }
+
+    // A level-gated cell only stops this account when its real level is too low AND the fake Lv 100 is off.
+    private bool IsBelowCellLevel(int requiredLevel) =>
+        requiredLevel > 0 && Bot.Player.Level < requiredLevel && !HasFakeLevelBypass();
+
     public void EnsureMapAccessBypass(string? mapName)
     {
         string? normalized = NormalizeMapKey(mapName);
         if (string.IsNullOrEmpty(normalized))
             return;
+
+        // Only when already standing in the map: the packet is lost on the next join anyway.
+        if (string.Equals(NormalizeMapKey(Bot.Map?.Name), normalized, StringComparison.OrdinalIgnoreCase))
+            EnsureFakeLevelBypass(normalized);
 
         if (string.Equals(normalized, "doomvaultb", StringComparison.OrdinalIgnoreCase))
         {
@@ -2846,7 +2897,7 @@ public class CoreArmyFJ
         EnsureMapAccessBypass(currentMap);
 
         int requiredLevel = GetRequiredLevelForMapCell(currentMap, targetCell);
-        if (requiredLevel > 0 && Bot.Player.Level < requiredLevel)
+        if (IsBelowCellLevel(requiredLevel))
         {
             MarkHelperTargetBelowLevel(normalizedTarget, currentMap, targetCell, requiredLevel);
             return false;
@@ -2869,7 +2920,7 @@ public class CoreArmyFJ
             targetCell = refreshedTarget.Cell;
             targetPad = refreshedTarget.Pad;
             requiredLevel = GetRequiredLevelForMapCell(currentMap, targetCell);
-            if (requiredLevel > 0 && Bot.Player.Level < requiredLevel)
+            if (IsBelowCellLevel(requiredLevel))
             {
                 MarkHelperTargetBelowLevel(normalizedTarget, currentMap, targetCell, requiredLevel);
                 return false;
@@ -2887,7 +2938,7 @@ public class CoreArmyFJ
         // or room transitions). Only mark unreachable when the local level is genuinely below the room cap.
         if (IsLevelBracketedMap(currentMap))
         {
-            if (requiredLevel > 0 && Bot.Player.Level < requiredLevel)
+            if (IsBelowCellLevel(requiredLevel))
             {
                 MarkHelperTargetBelowLevel(normalizedTarget, currentMap, targetCell, requiredLevel);
             }
@@ -3261,7 +3312,7 @@ public class CoreArmyFJ
                     !string.Equals(NormalizeMapKey(targetMap), "icestormarena", StringComparison.OrdinalIgnoreCase)
                     && IsLevelBracketedMap(targetMap)
                     && mapEntryRequiredLevel > 0
-                    && Bot.Player.Level < mapEntryRequiredLevel;
+                    && IsBelowCellLevel(mapEntryRequiredLevel);
 
                 // Only sleep early when the local player is actually below the target map's level gate.
                 // Higher-level helpers following a lower-level teammate into /icestormarena (e.g. Lv 65 -> Lv 61)

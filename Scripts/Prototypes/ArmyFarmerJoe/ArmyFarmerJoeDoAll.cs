@@ -638,8 +638,24 @@ public class ArmyFarmerJoeDoAll
             Bot.Events.ExtensionPacketReceived += RoomFullListener;
             Bot.Events.MapChanged -= RestorePlannedRoomAfterLeavingOverflowMap;
             Bot.Events.MapChanged += RestorePlannedRoomAfterLeavingOverflowMap;
+            Bot.Events.MapChanged -= ApplyFakeLevelAfterMapChange;
+            Bot.Events.MapChanged += ApplyFakeLevelAfterMapChange;
         }
         catch { }
+    }
+
+    // User rule (2026-12-02): no "You should level up before entering this area" on the XP/CP grind
+    // maps (/icestormarena, /icestormunder, /battlegrounde); there every account wears a client-side
+    // fake Lv 100 (see CoreArmyFJ.EnsureFakeLevelBypass). The player data of the new map can arrive
+    // after MapChanged and reset it, so it is checked again shortly after.
+    private void ApplyFakeLevelAfterMapChange(string map)
+    {
+        Army.EnsureFakeLevelBypass();
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(1500);
+            Army.EnsureFakeLevelBypass();
+        });
     }
 
     // The overflow room belongs to the full map only. A long doWork never reaches the restore at
@@ -681,6 +697,7 @@ public class ArmyFarmerJoeDoAll
         {
             Bot.Events.ExtensionPacketReceived -= RoomFullListener;
             Bot.Events.MapChanged -= RestorePlannedRoomAfterLeavingOverflowMap;
+            Bot.Events.MapChanged -= ApplyFakeLevelAfterMapChange;
         }
         catch { }
     }
@@ -14396,8 +14413,9 @@ public class ArmyFarmerJoeDoAll
 
     #region Step 3B: ArchFiend chain (coordinated)
     // Official currency farm run by every account still missing the item, in the shared Army
-    // room (same maps and cells), finished accounts help.
-    private bool RunGroupFarmStep(string objectiveName, ClassType role, Func<bool> isDone, Action work) =>
+    // room (same maps and cells), finished accounts help. targetMap (when the farm runs in one known
+    // map) splits the Army by that map's real room cap, e.g. /hydrachallenge (6) -> 4 + 3.
+    private bool RunGroupFarmStep(string objectiveName, ClassType role, Func<bool> isDone, Action work, string? targetMap = null) =>
         RunCoordinatedCombatStep(
             objectiveName,
             isDone,
@@ -14408,8 +14426,12 @@ public class ArmyFarmerJoeDoAll
             {
                 if (!isDone())
                     work();
-            }
+            },
+            targetMap: targetMap
         );
+
+    // Map of the Supplies farm when it runs at the Hydras (option on), else null (official multi-map farm).
+    private static string? HydraSuppliesMap => Bot.Config?.Get<bool>("SuppliesViaHydra") != false ? "hydrachallenge" : null;
 
     // User rule (2026-11-30): wherever Supplies to Spin the Wheel of Chance is farmed, use the Hydra room
     // (/hydrachallenge h90: 3 Hydra Heads, all drop Relic of Chaos), far faster with the whole Army.
@@ -14447,12 +14469,12 @@ public class ArmyFarmerJoeDoAll
                 buy();
             });
 
-        bool GroupFarm(string step, ClassType role, Func<bool> isDone, Action farm) =>
+        bool GroupFarm(string step, ClassType role, Func<bool> isDone, Action farm, string? targetMap = null) =>
             RunGroupFarmStep($"STEP3B_AF_{step}", role, isDone, () =>
             {
                 Accept();
                 farm();
-            });
+            }, targetMap);
 
         bool Fight(string step, string map, string monster, string item) =>
             RunCoordinatedHuntStep($"STEP3B_AF_{step}", ContractQuest, map, monster, item, 1, isTemp: false,
@@ -14468,7 +14490,8 @@ public class ArmyFarmerJoeDoAll
                 })
             && GroupFarm("UNI13", ClassType.Farm,
                 () => HasContract() || Has(Nation.Uni(13), 3),
-                () => FarmNationViaHydraSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3)))
+                () => FarmNationViaHydraSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3)),
+                HydraSuppliesMap)
             && Buy("PINK_STAR_BUY",
                 () => HasContract() || core.CheckInventory("Pink Star Diamond of Nulgath"),
                 () => Adv.BuyItem("tercessuinotlim", 1951, "Pink Star Diamond of Nulgath"))
@@ -14476,13 +14499,16 @@ public class ArmyFarmerJoeDoAll
             // Abyssal Star (only when missing): Dark Crystal Shard, Tainted Gem, Gem of Nulgath, /evilwarnul shop.
             && GroupFarm("DARK_CRYSTAL_SHARD", ClassType.Boss,
                 () => !NeedsAbyssalStar() || Has("Dark Crystal Shard", 200),
-                () => FarmNationViaHydraSupplies("Dark Crystal Shard", 200, true, () => Nation.FarmDarkCrystalShard(200)))
+                () => FarmNationViaHydraSupplies("Dark Crystal Shard", 200, true, () => Nation.FarmDarkCrystalShard(200)),
+                HydraSuppliesMap)
             && GroupFarm("TAINTED_GEM", ClassType.Farm,
                 () => !NeedsAbyssalStar() || Has("Tainted Gem", 300),
-                () => FarmNationViaHydraSupplies("Tainted Gem", 300, true, () => Nation.FarmTaintedGem(300)))
+                () => FarmNationViaHydraSupplies("Tainted Gem", 300, true, () => Nation.FarmTaintedGem(300)),
+                HydraSuppliesMap)
             && GroupFarm("GEM_OF_NULGATH", ClassType.Farm,
                 () => !NeedsAbyssalStar() || Has("Gem of Nulgath", 200),
-                () => FarmNationViaHydraSupplies("Gem of Nulgath", 200, true, () => Nation.FarmGemofNulgath(200)))
+                () => FarmNationViaHydraSupplies("Gem of Nulgath", 200, true, () => Nation.FarmGemofNulgath(200)),
+                HydraSuppliesMap)
             && Buy("ABYSSAL_STAR_BUY",
                 () => !NeedsAbyssalStar(),
                 () => core.BuyItem("evilwarnul", 456, "Abyssal Star"))
