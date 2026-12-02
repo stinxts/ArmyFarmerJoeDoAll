@@ -117,7 +117,7 @@ public class ArmyFarmerJoeDoAll
 
     public string OptionsStorage = "ArmyFarmerJoeDoAll";
     public bool DontPreconfigure = true;
-    private const string SyncFileName = "ArmyFarmerJoeDoAll.sync";
+    private const string SyncFilePrefix = "ArmyFarmerJoeDoAll";
     public List<IOption> Options = new()
     {
         Army.player1,
@@ -250,7 +250,7 @@ public class ArmyFarmerJoeDoAll
     {
         (string Name, Func<bool> Run)[] stages =
         {
-            ("StartArmySync", () => StartArmySync(SyncFileName)),
+            ("StartArmySync", () => StartArmySync(BuildSyncFileName())),
             ("StartupBankAll", RunStartupBankAll),
             ("StartupDailies", RunStartupUnlockedDailies),
             ("Level1To30", RunLevel1To30),
@@ -294,6 +294,18 @@ public class ArmyFarmerJoeDoAll
         _loOCheckedDayKey = string.Empty;
         _activeSubgroupMaxPlayers = 0;
         _syncedClassType = ClassType.None;
+    }
+
+    // One sync file per Army group, keyed by its player 1, so several groups can run at the
+    // same time without sharing (and wiping) each other's session. Every side file (HB, LAYOUT,
+    // MAPCAP, flags...) uses the sync path as prefix, so they are split per group too.
+    private string BuildSyncFileName()
+    {
+        string leader = Bot.Config?.Get<string>("player1")?.Trim().ToLowerInvariant() ?? string.Empty;
+        string safeLeader = new(leader.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+        return string.IsNullOrEmpty(safeLeader)
+            ? $"{SyncFilePrefix}.sync"
+            : $"{SyncFilePrefix}.{safeLeader}.sync";
     }
 
     public bool StartArmySync(string syncFileName)
