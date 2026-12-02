@@ -1,7 +1,7 @@
 /*
 name: Army FarmerJoe DoAll
 description: Synchronized 4 to 7 account FarmerJoe progression from Level 1 to Level 100 Endgame.
-tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forge Enhancements, AM, AI, AWESCENDED, HOLLOWBORN REAPER'S SCYTHE
+tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forge Enhancements, AI, AWESCENDED, HOLLOWBORN REAPER'S SCYTHE
 */
 //cs_include Scripts/CoreBots.cs
 //cs_include Scripts/CoreFarms.cs
@@ -20,7 +20,6 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Other/Classes/VerusDoomKnight.cs
 //cs_include Scripts/Enhancement/UnlockForgeEnhancements.cs
 //cs_include Scripts/Nation/VHL/CoreVHL.cs
-//cs_include Scripts/Other/Classes/ArchMage/CoreArchMage.cs
 //cs_include Scripts/Other/Classes/ArcanaInvoker[Non-Insignia].cs
 //cs_include Scripts/Hollowborn/MergeShops/ShadowRealmMerge.cs
 //cs_include Scripts/Good/GearOfAwe/Awescended.cs
@@ -70,7 +69,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly VerusDoomKnightClass VDK = new();
     private static readonly UnlockForgeEnhancements ForgeUnlock = new();
     private static readonly CoreVHL VHLCore = new();
-    private static readonly CoreArchMage AMCore = new();
     private static readonly ArcanaInvoker AICore = new();
     private static readonly ShadowrealmMerge SRM = new();
     private static readonly Awescended AwescendedCore = new();
@@ -15778,12 +15776,12 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 3C: Level 90 Progression
 
-    #region Step 4A: Level 100 Endgame Progression (VHL, AM, AI, Valiance, Ravenous, Infernal ArchFiend, Hollowborn Reaper's Scythe & Awescended)
+    #region Step 4A: Level 100 Endgame Progression (VHL, AI, Valiance, Ravenous, Infernal ArchFiend, Hollowborn Reaper's Scythe & Awescended)
     /// <summary>
     /// Step 4A: Level 100 Endgame Progression (no weekly Ultra Bosses).
     /// - Level 100 + Enhance + Best Boost Gear
     /// - Dailies: LoO (7156-7165), Dage's Scroll Fragment (3596)
-    /// - Endgame Classes: Void Highlord, ArchMage, Arcana Invoker (Non-Insignia)
+    /// - Endgame Classes: Void Highlord, Arcana Invoker (Non-Insignia) (ArchMage left out: needs Ultra bosses)
     /// - Forge Weapons: Hero's Valiance (8741) & Ravenous (9560)
     /// - Endgame Gear: Infernal ArchFiend (+40% All Races), Hollowborn Reaper's Scythe (+40% All Damage)
     /// - Final Questline: Awe-scention (Awescended)
@@ -15792,7 +15790,7 @@ public class ArmyFarmerJoeDoAll
     {
         CoreBots core = CoreBots.Instance;
         core.Logger(
-            "Step 4A: Starting Level 100 Endgame Progression (VHL, AM, AI, Valiance, Ravenous, Infernal ArchFiend, Hollowborn Reaper's Scythe & Awescended)..."
+            "Step 4A: Starting Level 100 Endgame Progression (VHL, AI, Valiance, Ravenous, Infernal ArchFiend, Hollowborn Reaper's Scythe & Awescended)..."
         );
 
         if (!Army.SyncArmy("STEP4A_100_START"))
@@ -15812,9 +15810,6 @@ public class ArmyFarmerJoeDoAll
             return false;
 
         if (!RunStep4AVoidHighlord())
-            return false;
-
-        if (!RunStep4AArchMage())
             return false;
 
         if (!RunStep4AArcanaInvoker())
@@ -15852,9 +15847,6 @@ public class ArmyFarmerJoeDoAll
 
     private bool RunStep4AVoidHighlord() =>
         RunStep4AClassUnlock("STEP4A_VHL", "Void Highlord", () => VHLCore.GetVHL(rankUpClass: false));
-
-    private bool RunStep4AArchMage() =>
-        RunStep4AClassUnlock("STEP4A_AM", "ArchMage", () => AMCore.GetAM(rankUpClass: false));
 
     private bool RunStep4AArcanaInvoker() =>
         RunStep4AClassUnlock("STEP4A_AI", "Arcana Invoker", () => AICore.GetAI(rankUpClass: false));

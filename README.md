@@ -64,7 +64,7 @@ A multi-account cooperative progression framework built for synchronized groups 
    * Level 90 + **Endgame Debuff/DPS & AoE:** `VDK` (Rank 10), `SOF` (Rank 10), `Liberta Aeterna` (+75% Elemental), and `KA` (Rank 10, using `CopyHelpedActions` for special boss mechanics).
    * Base `Forge (Cape)` check + full 5-part special cape enhancement chain (`Absolution`, `Vainglory`, `Avarice`, `Penitence`, `Lament`) with safe armor-swap protection during hazard-suit encounters.
 9. **Stage 9 (`RunStep4A` — Level 100 Endgame Final):**
-   * Level 100 + endgame dailies + **Endgame Classes:** `VHL`, `AM`, `AI` (Non-Insignia route), and optional `King's Echo`, ranked to Rank 10 when acquired.
+   * Level 100 + endgame dailies + **Endgame Classes:** `VHL`, `AI` (Non-Insignia route), and optional `King's Echo`, ranked to Rank 10 when acquired.
    * **Endgame Weapon Enhancements & Boost Gear:** `Valiance`, `Ravenous`, and `Elysium` unlocks, `IAF` armor (+40% damage to all major races), `HRS` weapon (+40% all damage), and the final `Awe-scention` chain (`AW`), followed by optional `SellStarterClasses` and `OutFit` / `EquipOutfit` / `PetChoice` sync.
 
 ---
