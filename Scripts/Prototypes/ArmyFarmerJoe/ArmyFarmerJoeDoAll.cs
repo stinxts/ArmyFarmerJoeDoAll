@@ -23,7 +23,13 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Other/Classes/ArcanaInvoker[Non-Insignia].cs
 //cs_include Scripts/Hollowborn/MergeShops/ShadowRealmMerge.cs
 //cs_include Scripts/Good/GearOfAwe/Awescended.cs
-//cs_include Scripts/Other/Classes/KathoolAdept.cs
+//cs_include Scripts/Other/MergeShops/SeaviewSouvenirsMerge.cs
+//cs_include Scripts/Other/MergeShops/UndineCommissaryMerge.cs
+//cs_include Scripts/Other/MergeShops/TwilightZoneMerge.cs
+//cs_include Scripts/Other/MergeShops/MidnightZoneMerge.cs
+//cs_include Scripts/Other/MergeShops/TrenchObserveMerge.cs
+//cs_include Scripts/Other/MergeShops/AbyssalZoneMerge.cs
+//cs_include Scripts/Other/MergeShops/SeaVoiceMerge.cs
 //cs_include Scripts/Other/MergeShops/MagnumOpusMerge.cs
 //cs_include Scripts/Other/MergeShops/WarwickForestMerge.cs
 //cs_include Scripts/Other/MergeShops/FortLumaForgeMerge.cs
@@ -75,7 +81,13 @@ public class ArmyFarmerJoeDoAll
     private static readonly ArcanaInvoker AICore = new();
     private static readonly ShadowrealmMerge SRM = new();
     private static readonly Awescended AwescendedCore = new();
-    private static readonly KathoolAdept KACore = new();
+    private static readonly SeaviewSouvenirsMerge KASeaviewMerge = new();
+    private static readonly UndineCommissaryMerge KAUndineMerge = new();
+    private static readonly TwilightZoneMerge KATwilightMerge = new();
+    private static readonly MidnightZoneMerge KAMidnightMerge = new();
+    private static readonly TrenchObserveMerge KATrenchMerge = new();
+    private static readonly AbyssalZoneMerge KAAbyssalMerge = new();
+    private static readonly SeaVoiceMerge KASeaVoiceMerge = new();
     private static readonly MagnumOpusMerge SoFMagnumOpusMerge = new();
     private static readonly WarwickForestMerge SoFWarwickMerge = new();
     private static readonly FortLumaForgeMerge SoFFortLumaMerge = new();
@@ -15503,8 +15515,9 @@ public class ArmyFarmerJoeDoAll
     // helpers (user, 2026-12-01: replicate it in the helper). On "You will not resist!" every account pauses its
     // skills and uses skill 5 (the Vigil item) until it has the Vigil aura. Reusable for other packet mechanics.
     // isTemp + turnIn: story fight (9348 "Voice in the Sea Defeated" is a temp item turned in right away).
+    // registerQuest: repeatable quest auto turned in while farming (9349 Dry Spell -> Bioluminessence).
     private bool RunVoiceInTheSeaStep(CoreBots core, string objectiveName, int questId, string item, int quant,
-        Func<bool> done, bool isTemp = false, bool turnIn = false)
+        Func<bool> done, bool isTemp = false, bool turnIn = false, bool registerQuest = false)
     {
         _seaVoiceCapeChecked = false;
         Bot.Flash.FlashCall += SeaVoiceVigilListener;
@@ -15516,10 +15529,27 @@ public class ArmyFarmerJoeDoAll
                     if (done())
                         return;
                     PrepareVigilForSeaVoice(core);
-                    core.EnsureAccept(questId);
+                    if (registerQuest)
+                    {
+                        // Keep the quest's non-temp requirements (e.g. Algal Bloom) so the auto turn-in can happen.
+                        Quest? data = TryLoadQuest(questId);
+                        if (data?.Requirements != null)
+                            core.AddDrop(data.Requirements.Where(r => !r.Temp).Select(r => r.Name).ToArray());
+                        core.RegisterQuests(questId);
+                    }
+                    else
+                        core.EnsureAccept(questId);
                     if (!isTemp)
                         core.AddDrop(item);
-                    core.KillMonster("seavoice", "r2", "Left", "*", item, quant, isTemp: isTemp);
+                    try
+                    {
+                        core.KillMonster("seavoice", "r2", "Left", "*", item, quant, isTemp: isTemp);
+                    }
+                    finally
+                    {
+                        if (registerQuest)
+                            core.CancelRegisteredQuests();
+                    }
                     if (turnIn)
                         core.EnsureComplete(questId);
                 },
@@ -16302,6 +16332,35 @@ public class ArmyFarmerJoeDoAll
         return !Bot.ShouldExit;
     }
 
+    // A repeatable farm quest (Legend version for members when it exists) turned in until `quant` of its
+    // reward is held. Shared room from the map cap; every account runs the same official loop at its own
+    // pace (user, 2026-12-03: free loop, not per-round barriers). `round` switches Farm/Boss per part;
+    // accounts that finish help the rest with the Boss composition.
+    private bool RunArmyQuestFarm(string objectiveName, string map, Func<bool> needed, string material, int quant,
+        int questId, int legendQuestId, Action round)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Done() => !needed() || core.CheckInventory(material, quant, toInv: false);
+        return RunCoordinatedCombatStep(objectiveName, Done, Done, "*", ClassType.Boss,
+            () =>
+            {
+                if (Done())
+                    return;
+                core.AddDrop(material);
+                core.RegisterQuests(core.IsMember && legendQuestId > 0 ? legendQuestId : questId);
+                try
+                {
+                    while (!Bot.ShouldExit && !core.CheckInventory(material, quant))
+                        round();
+                }
+                finally
+                {
+                    core.CancelRegisteredQuests();
+                }
+            },
+            targetMap: map);
+    }
+
     // Scion of Flames (official ScionofFlames.cs, quest 10716) split into synced Army steps
     // (.agents/plans/sof-split.md). AOR story and Flame Sigil (Bracket 55) are done earlier. Merge route A
     // (the official one): each material is one objective in a shared room where every account runs the
@@ -16346,30 +16405,9 @@ public class ArmyFarmerJoeDoAll
 
         bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_SOF_{step}", done, work);
 
-        // One farm quest (normal / Legend for members) repeated until `quant` of its reward is held.
         bool QuestFarm(string key, string map, Func<bool> needed, string material, int quant,
-            int questId, int legendQuestId, Action round)
-        {
-            bool Done() => !needed() || Has(material, quant);
-            return RunCoordinatedCombatStep($"STEP3C_SOF_{key}", Done, Done, "*", ClassType.Boss,
-                () =>
-                {
-                    if (Done())
-                        return;
-                    core.AddDrop(material);
-                    core.RegisterQuests(core.IsMember ? legendQuestId : questId);
-                    try
-                    {
-                        while (!Bot.ShouldExit && !core.CheckInventory(material, quant))
-                            round();
-                    }
-                    finally
-                    {
-                        core.CancelRegisteredQuests();
-                    }
-                },
-                targetMap: map);
-        }
+            int questId, int legendQuestId, Action round) =>
+            RunArmyQuestFarm($"STEP3C_SOF_{key}", map, needed, material, quant, questId, legendQuestId, round);
 
         if (!Solo("LEVEL_80", () => HasSOF() || Bot.Player.Level >= 80, () =>
             {
@@ -16540,58 +16578,250 @@ public class ArmyFarmerJoeDoAll
         );
     }
 
+    // Kathool Adept (official KathoolAdept.cs: Bottom Feeder 10918 / Top of the Food Chain 10919 -> Call of
+    // Kathool 10920) split into synced Army steps (.agents/plans/ka-split.md). AOR story (SeaVoice) is done
+    // earlier. The 8 Bottom Feeder armors come from 7 AOR zone merges; their materials are farmed first as
+    // shared-room quest loops (RunArmyQuestFarm: Boss on zone bosses, Farm on mobs) and Voice in the Sea farms
+    // (Vigil on every account), then the merges are pure buys. Quest IDs 10918-10920 are not in QuestData
+    // yet: requirements from the official script + wiki.
     private bool RunStep3CKathoolAdept()
     {
         CoreBots core = CoreBots.Instance;
-        bool HasKA() => core.CheckInventory("Kathool Adept", 1, toInv: false);
+        const string ka = "Kathool Adept";
+        const string adeptus = "Adeptus Kathooli";
+        const string villager = "Ashray Villager";
+        const string director = "Undine Defence Director";
+        const string suit = "Evacuation Protocol Suit";
+        const string guardian = "Elven Heritage Guardian";
+        const string drow = "DeepWater Drow";
+        const string warden = "Ashray Elf Warden";
+        const string glaucusSage = "Glaucus Sage";
+        const string mgMystic = "Midnight Glaucus Mystic";
+        const string mgSage = "Midnight Glaucus Sage";
+        const string acolyte = "Kathool Acolyte";
+        const int kaId = 104429, johnnyfishId = 104533;
 
-        if (!Army.AllPlayersSatisfy("STEP3C_KA_ALL_HAVE", HasKA))
+        bool HasKA() => core.CheckInventory(kaId, toInv: false);
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+        // 10918 and 10919 advance the same slot, so either one counts.
+        bool UnlockDone() => core.isCompletedBefore(10918, log: false) || core.isCompletedBefore(10919, log: false);
+        bool NeedArmors() => !HasKA() && !UnlockDone() && !Has(adeptus);
+        bool Need(string armor) => NeedArmors() && !Has(armor);
+
+        // DeepWater Drow consumes one Warden, and the quest keeps another: armors do not stack, so merge
+        // Warden -> Drow -> Warden. Sea Voice chain: Glaucus Sage -> Midnight Glaucus Mystic -> Midnight Glaucus Sage.
+        int WardensToMerge() => NeedArmors() ? Math.Max(0, (Has(drow) ? 0 : 1) + 1 - (Has(warden) ? 1 : 0)) : 0;
+        int SageStage() => Has(mgSage) ? 3 : Has(mgMystic) ? 2 : Has(glaucusSage) ? 1 : 0;
+        int SageMerges() => NeedArmors() ? 3 - SageStage() : 0;
+        int Flag(string armor) => Need(armor) ? 1 : 0;
+
+        int SurgionNeeded() => 50 * Flag(villager);
+        int ChestsNeeded() => 30 * Flag(villager);
+        int ChitNeeded() => 200 * Flag(director);
+        int BadgeNeeded() => 12 * Flag(suit);
+        int TentacleNeeded() => 100 * Flag(suit);
+        int WaterPearlNeeded() => 40 * Flag(guardian) + (SageMerges() == 3 ? 20 : 0);
+        int DarkPearlNeeded() => 30 * Flag(drow) + 12 * Math.Min(2, SageMerges());
+        int AntlerNeeded() => 200 * WardensToMerge();
+        int BioNeeded() => 30 * SageMerges();
+        int ScripNeeded() => 10 * Flag(director) + 14 * Flag(guardian) + 10 * Flag(drow) + 10 * WardensToMerge();
+        int VouchersNeeded() =>
+            4 * (Flag(villager) + Flag(director) + Flag(suit) + Flag(guardian) + Flag(drow) + WardensToMerge() + SageMerges());
+        int VouchersOwned() =>
+            (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
+                .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
+                .Where(i => string.Equals(i?.Name, "Gold Voucher 25k", StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.Quantity);
+        int GoldNeeded() => Math.Max(0, VouchersNeeded() - VouchersOwned()) * 25_000;
+
+        if (Army.AllPlayersSatisfy("STEP3C_KA_ALL_HAVE", HasKA))
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP3C_KATHOOL_ADEPT",
-                        HasKA,
-                        () =>
-                        {
-                            if (HasKA())
-                                return;
-
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                            KACore.GetClass(rankUpClass: false);
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(
-                                targetPlayerName,
-                                "*",
-                                compositionType: ClassType.Boss,
-                                copyHelpedActions: true
-                            );
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+            RankUpClassForArmy(ka);
+            return !Bot.ShouldExit;
         }
-        else if (!Army.SyncArmy("STEP3C_KATHOOL_ADEPT_SKIP"))
+
+        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_KA_{step}", done, work);
+        bool QuestFarm(string key, string map, Func<int> needed, string material, int questId, Action round) =>
+            RunArmyQuestFarm($"STEP3C_KA_{key}", map, () => needed() > 0, material, needed(), questId, 0, round);
+        bool MobFarm(string key, Func<int> needed, string item, Action<int> hunt) =>
+            Solo(key, () => needed() == 0 || Has(item, needed()), () =>
+            {
+                SetClass(ClassType.Farm);
+                core.AddDrop(item);
+                hunt(needed());
+            });
+
+        if (!Solo("LEVEL_80", () => HasKA() || Bot.Player.Level >= 80, () =>
+            {
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
+                SetClass(ClassType.Farm);
+                Farm.Experience(80);
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
+            }))
+            return false;
+
+        bool ok =
+            // Sur-gion Token (9235 Kalamari Kontamination, x1): Ashray Villager.
+            QuestFarm("SURGION_TOKEN", "ashray", SurgionNeeded, "Sur-gion Token", 9235, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.KillMonster("ashray", "Enter", "Spawn", "Kitefin Shark Bait", "Shark Fin", 7, log: false);
+                core.KillMonster("ashray", "r2", "Left", "Ashray Fisherman", "Ashray Blood Sample", 7, log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster("ashray", "Seafoam Elemental", "Seafoam Bubbles", log: false);
+            })
+            // Sun Zone Chit (9252 Suckers for Supper, x1-7): Undine Defence Director.
+            && QuestFarm("SUN_ZONE_CHIT", "sunlightzone", ChitNeeded, "Sun Zone Chit", 9252, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster("sunlightzone", "Infernal Illusion", "Infernal Sample", 10, log: false);
+                core.HuntMonster("sunlightzone", "Seraphic Illusion", "Seraphic Sample", 10, log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster("sunlightzone", "Marine Snow", "Marine Sample", log: false);
+            })
+            // Sundered Tentacle (9269 Belly-Up, x2): Evacuation Protocol Suit.
+            && QuestFarm("SUNDERED_TENTACLE", "twilightzone", TentacleNeeded, "Sundered Tentacle", 9269, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster("twilightzone", "Decay Spirit", "Decay Essence", 8, log: false);
+                core.HuntMonster("twilightzone", "Ice Guardian", "Tarnished Icicle", 8, log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster("twilightzone", "Leviathan", "Leviathan Tentacle", log: false);
+            })
+            // Water Elf Pearl (9302 Sparagmos Andromeda, x1): Elven Heritage Guardian + Glaucus Sage.
+            // MidnightZoneMerge hunts Venerated Wraith without the item; QuestData: Wraith Memento x8.
+            && QuestFarm("WATER_ELF_PEARL", "midnightzone", WaterPearlNeeded, "Water Elf Pearl", 9302, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster("midnightzone", "Shadow Viscera", "Fleshy Shadows", 8, log: false);
+                core.HuntMonster("midnightzone", "Venerated Wraith", "Wraith Memento", 8, log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster("midnightzone", "Sparagmos", "Memory Card", log: false);
+            })
+            // Water Elf Antler (9316 Burial at Sea, x1 + 1 Undine Base Scrip): 200 per Ashray Elf Warden.
+            && QuestFarm("WATER_ELF_ANTLER", "abyssalzone", AntlerNeeded, "Water Elf Antler", 9316, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster("abyssalzone", "Necro Adipocere", "Adipocere Antler", 3, log: false);
+                core.HuntMonster("abyssalzone", "Foam Scavenger", "Scavenger Foam", 6, log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster("abyssalzone", "The Ashray", "Ashray Artifacts", log: false);
+            })
+            // Dark Elf Pearl (9339 Undine's Dredge, x1 + 1 Undine Base Scrip): DeepWater Drow + Sea Voice chain.
+            // The merges hunt Necro Adipocere without the item; QuestData: Elf Adipocere x1.
+            && QuestFarm("DARK_ELF_PEARL", "trenchobserve", DarkPearlNeeded, "Dark Elf Pearl", 9339, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster("trenchobserve", "Sea Spirit", "Green Sea Jelly", 2, log: false);
+                core.HuntMonster("trenchobserve", "Necro Adipocere", "Elf Adipocere", log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster("trenchobserve", "Lady Noelle", "Noelle's Brooch", log: false);
+            })
+            // Bioluminessence (9349 Dry Spell: 10 Algal Bloom -> 1) and Glaucus Mystic, both from Voice in the Sea.
+            && RunVoiceInTheSeaStep(core, "STEP3C_KA_BIOLUMINESSENCE", 9349, "Bioluminessence", BioNeeded(),
+                () => BioNeeded() == 0 || Has("Bioluminessence", BioNeeded()), registerQuest: true)
+            && RunVoiceInTheSeaStep(core, "STEP3C_KA_GLAUCUS_MYSTIC", 9349, "Glaucus Mystic", 1,
+                () => SageMerges() < 3 || Has("Glaucus Mystic"), registerQuest: true)
+            // Plain mob drops.
+            && MobFarm("TREASURE_CHEST", ChestsNeeded, "Treasure Chest",
+                q => core.KillMonster("finalbattle", "r2", "Left", "*", "Treasure Chest", q, false, false))
+            && MobFarm("UNDINE_VISITOR_BADGE", BadgeNeeded, "Undine Visitor Badge",
+                q => core.HuntMonster("sunlightzone", "Astravian Illusion", "Undine Visitor Badge", q, false, false))
+            && MobFarm("UNDINE_BASE_SCRIP", ScripNeeded, "Undine Base Scrip",
+                q => core.HuntMonster("sunlightzone", "Infernal Illusion", "Undine Base Scrip", q, false, false))
+            // Kathool Acolyte: Kathool (/deepchaos, Lv41, 40k HP), fought together.
+            && RunCoordinatedCombatStep("STEP3C_KA_KATHOOL_ACOLYTE",
+                () => !Need(acolyte), () => !Need(acolyte), "Kathool", ClassType.Boss, () =>
+                {
+                    if (!Need(acolyte))
+                        return;
+                    core.AddDrop(acolyte);
+                    core.HuntMonster("deepchaos", "Kathool", acolyte, isTemp: false, log: false);
+                },
+                targetMap: "deepchaos")
+            && RunCoordinatedGoldStep("STEP3C_KA_GOLD", GoldNeeded(), () => GoldNeeded() == 0);
+        if (!ok)
+            return false;
+
+        // Merges: everything is farmed above, so these are buys (vouchers bought from the gold above).
+        // Order as the official: Drow before the kept Warden; Sea Voice prerequisites before the Sage.
+        if (!Solo("MERGES", () => !NeedArmors() || new[] { villager, director, suit, guardian, drow, warden, mgSage }.All(a => Has(a)), () =>
+            {
+                if (Need(villager)) KASeaviewMerge.BuyAllMerge(villager);
+                if (Need(director)) KAUndineMerge.BuyAllMerge(director);
+                if (Need(suit)) KATwilightMerge.BuyAllMerge(suit);
+                if (Need(guardian)) KAMidnightMerge.BuyAllMerge(guardian);
+                if (Need(drow)) KATrenchMerge.BuyAllMerge(drow);
+                if (Need(warden)) KAAbyssalMerge.BuyAllMerge(warden);
+                if (Need(mgSage))
+                {
+                    if (!Has(mgMystic))
+                    {
+                        if (!Has(glaucusSage))
+                            KASeaVoiceMerge.BuyAllMerge(glaucusSage);
+                        KASeaVoiceMerge.BuyAllMerge(mgMystic);
+                    }
+                    KASeaVoiceMerge.BuyAllMerge(mgSage);
+                }
+            }))
+            return false;
+
+        if (!Solo("SOMNIA_REP", () => !NeedArmors() || Farm.FactionRank("Somnia") >= 10, () =>
+            {
+                SetClass(ClassType.Farm);
+                Farm.SomniaREP();
+            })
+            || !Solo("FISHING_REP", () => !NeedArmors() || Farm.FactionRank("Fishing") >= 10, () =>
+            {
+                SetClass(ClassType.Farm);
+                Farm.FishingREP();
+            })
+            || !Solo("JOHNNYFISH", () => !NeedArmors() || core.CheckInventory(johnnyfishId, toInv: false), () =>
+                core.BuyItem("greenguardwest", 363, johnnyfishId, shopItemID: 15252)))
+            return false;
+
+        // Unlock Call of Kathool. Bottom Feeder: 75 Kultist's Morsel from Kathool Kultist (/callofkathool, room
+        // limit 4). The wiki lists the morsels as TEMPORARY items (the official hunts them as inventory items), so
+        // farming and turn-in happen in the same work: temp items are lost on a relog. With Adeptus Kathooli the
+        // account takes Top of the Food Chain (10919) instead.
+        if (!RunCoordinatedCombatStep("STEP3C_KA_UNLOCK",
+                () => HasKA() || UnlockDone(), () => HasKA() || UnlockDone(),
+                "Kathool Kultist", ClassType.Farm, () =>
+                {
+                    if (HasKA() || UnlockDone())
+                        return;
+                    if (Has(adeptus))
+                    {
+                        core.Unbank(adeptus);
+                        core.EnsureAccept(10919);
+                        core.EnsureComplete(10919);
+                        return;
+                    }
+                    UnbankIfOwned(villager, director, suit, guardian, drow, warden, mgSage, acolyte);
+                    core.Unbank(johnnyfishId);
+                    core.EnsureAccept(10918);
+                    core.HuntMonster("callofkathool", "Kathool Kultist", "Kultist's Morsel", 75, log: false);
+                    core.EnsureComplete(10918);
+                },
+                targetMap: "callofkathool"))
+            return false;
+
+        // Call of Kathool (10920): Mad Morsel (Lv90, 188k HP), fought together.
+        if (!RunCoordinatedCombatStep("STEP3C_KA_10920_MAD_MORSEL", HasKA, HasKA, "Mad Morsel", ClassType.Boss, () =>
+            {
+                if (HasKA())
+                    return;
+                core.AddDrop(kaId);
+                core.EnsureAccept(10920);
+                core.HuntMonster("callofkathool", "Mad Morsel", "Kathool's Morsel Consumed", log: false);
+                core.EnsureComplete(10920, kaId);
+                Bot.Wait.ForTrue(() => Bot.Inventory.Contains(kaId), 20);
+            },
+            targetMap: "callofkathool"))
             return false;
 
         if (HasKA())
-            RankUpClassForArmy("Kathool Adept");
+            RankUpClassForArmy(ka);
 
         return !Bot.ShouldExit;
     }
