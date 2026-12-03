@@ -24,7 +24,11 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Hollowborn/MergeShops/ShadowRealmMerge.cs
 //cs_include Scripts/Good/GearOfAwe/Awescended.cs
 //cs_include Scripts/Other/Classes/KathoolAdept.cs
-//cs_include Scripts/Other/Classes/ScionofFlames.cs
+//cs_include Scripts/Other/MergeShops/MagnumOpusMerge.cs
+//cs_include Scripts/Other/MergeShops/WarwickForestMerge.cs
+//cs_include Scripts/Other/MergeShops/FortLumaForgeMerge.cs
+//cs_include Scripts/Other/MergeShops/CarcossaCanteenMerge.cs
+//cs_include Scripts/Other/MergeShops/ForgeMalenoMerge.cs
 //cs_include Scripts/Tools/BankAllItems.cs
 //cs_include Scripts/Other/Weapons/ChaorrupterUnlocked.cs
 //cs_include Scripts/Other/MergeShops/RemnantsofachampionMerge.cs
@@ -72,7 +76,11 @@ public class ArmyFarmerJoeDoAll
     private static readonly ShadowrealmMerge SRM = new();
     private static readonly Awescended AwescendedCore = new();
     private static readonly KathoolAdept KACore = new();
-    private static readonly ScionofFlames SOFCore = new();
+    private static readonly MagnumOpusMerge SoFMagnumOpusMerge = new();
+    private static readonly WarwickForestMerge SoFWarwickMerge = new();
+    private static readonly FortLumaForgeMerge SoFFortLumaMerge = new();
+    private static readonly CarcossaCanteenMerge SoFCarcossaMerge = new();
+    private static readonly ForgeMalenoMerge SoFMalenoMerge = new();
     private static readonly KingsEcho KECore = new();
     private static readonly BankAllItems BankAllCore = new();
     private static readonly ChaorrupterUnlocked ChaorrupterCore = new();
@@ -16294,58 +16302,216 @@ public class ArmyFarmerJoeDoAll
         return !Bot.ShouldExit;
     }
 
+    // Scion of Flames (official ScionofFlames.cs, quest 10716) split into synced Army steps
+    // (.agents/plans/sof-split.md). AOR story and Flame Sigil (Bracket 55) are done earlier. Merge route A
+    // (the official one): each material is one objective in a shared room where every account runs the
+    // official quest loop at its own pace; boss parts use the Boss composition (role by room seat, AP+DPS
+    // in 2-player rooms), mob parts the Farm one. Route B (Kolr) is out: /flameusurper fits 2 players.
     private bool RunStep3CScionOfFlames()
     {
         CoreBots core = CoreBots.Instance;
-        bool HasSOF() => core.CheckInventory("Scion of Flames", 1, toInv: false);
+        const string sof = "Scion of Flames";
+        const string aleister = "Aleister the Dawnseeker";
+        const string plate = "Aleister's Champion Plate";
+        const string voucher = "Gold Voucher 100k";
+        bool HasSOF() => core.CheckInventory(sof, 1, toInv: false);
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+        bool NeedFlame(string flame) => !HasSOF() && !Has(flame);
 
-        if (!Army.AllPlayersSatisfy("STEP3C_SOF_ALL_HAVE", HasSOF))
+        (string Flame, Action<string> Buy)[] flames =
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP3C_SCION_OF_FLAMES",
-                        HasSOF,
-                        () =>
-                        {
-                            if (HasSOF())
-                                return;
+            ("Flame of Rubedo", item => SoFWarwickMerge.BuyAllMerge(item)),
+            ("Flame of Citrinitas", item => SoFFortLumaMerge.BuyAllMerge(item)),
+            ("Flame of Albedo", item => SoFCarcossaMerge.BuyAllMerge(item)),
+            ("Flame of Maleno", item => SoFMalenoMerge.BuyAllMerge(item)),
+        };
 
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                            SOFCore.GetScionofFlames(rankUpClass: false);
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(
-                                targetPlayerName,
-                                "*",
-                                compositionType: ClassType.Boss,
-                                copyHelpedActions: true
-                            );
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+        int MagnumOpusNeeded() => HasSOF() || Has(aleister) ? 0 : Has(plate) ? 20 : 60;
+        int VouchersNeeded() =>
+            HasSOF()
+                ? 0
+                : (Has(aleister) ? 0 : Has(plate) ? 12 : 15) + 15 * flames.Count(f => NeedFlame(f.Flame));
+        int VouchersOwned() =>
+            (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
+                .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
+                .Where(i => string.Equals(i?.Name, voucher, StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.Quantity);
+        int GoldNeeded() => Math.Max(0, VouchersNeeded() - VouchersOwned()) * 100_000;
+
+        if (Army.AllPlayersSatisfy("STEP3C_SOF_ALL_HAVE", HasSOF))
+        {
+            RankUpClassForArmy(sof);
+            return !Bot.ShouldExit;
         }
-        else if (!Army.SyncArmy("STEP3C_SCION_OF_FLAMES_SKIP"))
+
+        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_SOF_{step}", done, work);
+
+        // One farm quest (normal / Legend for members) repeated until `quant` of its reward is held.
+        bool QuestFarm(string key, string map, Func<bool> needed, string material, int quant,
+            int questId, int legendQuestId, Action round)
+        {
+            bool Done() => !needed() || Has(material, quant);
+            return RunCoordinatedCombatStep($"STEP3C_SOF_{key}", Done, Done, "*", ClassType.Boss,
+                () =>
+                {
+                    if (Done())
+                        return;
+                    core.AddDrop(material);
+                    core.RegisterQuests(core.IsMember ? legendQuestId : questId);
+                    try
+                    {
+                        while (!Bot.ShouldExit && !core.CheckInventory(material, quant))
+                            round();
+                    }
+                    finally
+                    {
+                        core.CancelRegisteredQuests();
+                    }
+                },
+                targetMap: map);
+        }
+
+        if (!Solo("LEVEL_80", () => HasSOF() || Bot.Player.Level >= 80, () =>
+            {
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
+                SetClass(ClassType.Farm);
+                Farm.Experience(80);
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
+            }))
+            return false;
+
+        if (!Solo("YEW_REP", () => HasSOF() || Farm.FactionRank("Yew Mountains") >= 10, () =>
+            {
+                SetClass(ClassType.Farm);
+                Farm.YewMountainsREP(10);
+            }))
+            return false;
+
+        // Flame of the Magnum Opus (10705/10706): Flame of the Beyond in /magnumopus r2, zones A/B on every account.
+        Bot.Events.ExtensionPacketReceived -= FlameOfTheBeyondZoneListener;
+        Bot.Events.ExtensionPacketReceived += FlameOfTheBeyondZoneListener;
+        try
+        {
+            if (!QuestFarm("MAGNUM_OPUS", "magnumopus", () => MagnumOpusNeeded() > 0,
+                "Flame of the Magnum Opus", MagnumOpusNeeded(), 10705, 10706, () =>
+                {
+                    // Boss loadout already applied by the combat step before the loop.
+                    if (!string.Equals(Bot.Map?.Name, "magnumopus", StringComparison.OrdinalIgnoreCase))
+                        core.Join("magnumopus");
+                    if (Bot.Player.Cell != "r2")
+                        core.Jump("r2", "Bottom");
+                    Bot.Combat.Attack("*");
+                    Bot.Sleep(200);
+                }))
+                return false;
+        }
+        finally
+        {
+            Bot.Events.ExtensionPacketReceived -= FlameOfTheBeyondZoneListener;
+        }
+
+        bool ok =
+            // Red Flame of Rubedo (10688/10689): 100 Alkahest, Rubedo Flicker (r10), Kolr's Needle (Idea of a Champion).
+            QuestFarm("RED_FLAME_OF_RUBEDO", "warwickforest", () => NeedFlame("Flame of Rubedo"),
+                "Red Flame of Rubedo", 100, 10688, 10689, () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.HuntMonster("warwickforest", "Rubedo Match", "Alkahest", 100);
+                    SetClass(ClassType.Boss);
+                    core.KillMonster("warwickforest", "r10", "Bottom", "*", "Rubedo Flicker");
+                    core.HuntMonster("warwickforest", "Idea of a Champion", "Kolr's Needle");
+                })
+            // Yellow Flame of Citrinitas (10619/10620): three bosses.
+            && QuestFarm("YELLOW_FLAME_OF_CITRINITAS", "fortluma", () => NeedFlame("Flame of Citrinitas"),
+                "Yellow Flame of Citrinitas", 100, 10619, 10620, () =>
+                {
+                    SetClass(ClassType.Boss);
+                    core.HuntMonster("fortluma", "Flame of Citrinitas", "Citrinitas Flicker");
+                    core.HuntMonster("fortluma", "Luma Dragon Twins", "Draconic Contrasoul");
+                    core.HuntMonsterMapID("fortluma", 10, "King's Yellow");
+                })
+            // White Flame of Albedo (10423/10424, 1-4 per turn-in).
+            && QuestFarm("WHITE_FLAME_OF_ALBEDO", "forgealbedo", () => NeedFlame("Flame of Albedo"),
+                "White Flame of Albedo", 150, 10423, 10424, () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.HuntMonster("forgealbedo", "Defensive Turret", "Corrosive Sublimate", 9);
+                    core.HuntMonster("forgealbedo", "Defense Droid", "Calx", 6);
+                    SetClass(ClassType.Boss);
+                    core.HuntMonster("forgealbedo", "Flame of Albedo", "Albedo Flicker");
+                })
+            // Aiwass Diamond (10385/10387). The official hunts the r9 items as non-temp; QuestData says temp.
+            && QuestFarm("AIWASS_DIAMOND", "sanctuaryaiwass", () => NeedFlame("Flame of Albedo"),
+                "Aiwass Diamond", 50, 10385, 10387, () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.KillMonster("sanctuaryaiwass", "r9", "Top", "*", "Sal Alembroth");
+                    core.KillMonster("sanctuaryaiwass", "r9", "Top", "*", "Milk of Sulfur");
+                    SetClass(ClassType.Boss);
+                    core.HuntMonster("sanctuaryaiwass", "Anima Animus Aiwass", "Aeon Dream");
+                })
+            // Black Flame of Maleno (10369/10370, 1-4 per turn-in).
+            && QuestFarm("BLACK_FLAME_OF_MALENO", "mountmaleno", () => NeedFlame("Flame of Maleno"),
+                "Black Flame of Maleno", 75, 10369, 10370, () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.HuntMonster("mountmaleno", "Draconian Bandit", "Lapis Infernalis", 9);
+                    SetClass(ClassType.Boss);
+                    core.HuntMonster("mountmaleno", "Maleno Elemental", "Plumbago", 3);
+                    core.HuntMonster("mountmaleno", "Idalion", "Powder of Algaroth");
+                })
+            // Steel Ingot (10357/10358). Item names from QuestData ("Melano Flicker").
+            && QuestFarm("STEEL_INGOT", "thelimacity", () => NeedFlame("Flame of Maleno"),
+                "Steel Ingot", 50, 10357, 10358, () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.HuntMonster("thelimacity", "Maleno Match", "Ferrum Blood", 12);
+                    SetClass(ClassType.Boss);
+                    core.HuntMonster("thelimacity", "Maleno Elemental", "Elemental Ferrum", 3);
+                    core.HuntMonster("thelimacity", "Flame of Maleno", "Melano Flicker");
+                });
+        if (!ok)
+            return false;
+
+        int YewEmberNeeded() => 20 * flames.Count(f => NeedFlame(f.Flame));
+        if (!Solo("YEW_EMBER", () => YewEmberNeeded() == 0 || Has("Yew Ember", YewEmberNeeded()), () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster("warwickforest", "Rubedo Elemental", "Yew Ember", YewEmberNeeded(), isTemp: false);
+            }))
+            return false;
+
+        if (!RunCoordinatedGoldStep("STEP3C_SOF_GOLD", (int)Math.Min(int.MaxValue, (long)GoldNeeded()),
+                () => GoldNeeded() == 0))
+            return false;
+
+        // Merges (vouchers are bought by BuyAllMerge from the gold above).
+        if (!Solo("MERGES", () => HasSOF() || (Has(aleister) && flames.All(f => Has(f.Flame))), () =>
+            {
+                foreach ((string flame, Action<string> buy) in flames)
+                    if (!Has(flame))
+                        buy(flame);
+                if (!Has(aleister))
+                    SoFMagnumOpusMerge.BuyAllMerge(aleister);
+            }))
+            return false;
+
+        if (!RunCoordinatedTurnInStep("STEP3C_SOF_10716_TURNIN", HasSOF, HasSOF, () =>
+            {
+                UnbankIfOwned(aleister, "Flame of Rubedo", "Flame of Citrinitas", "Flame of Albedo",
+                    "Flame of Maleno", "Flame Sigil");
+                if (!core.CheckInventory("Flame Sigil"))
+                    Adv.BuyItem("fireforge", 1142, "Flame Sigil");
+                core.AddDrop(sof);
+                core.EnsureAccept(10716);
+                core.EnsureComplete(10716);
+                Bot.Wait.ForDrop(sof);
+                Bot.Wait.ForPickup(sof);
+            }))
             return false;
 
         if (HasSOF())
-            RankUpClassForArmy("Scion of Flames");
+            RankUpClassForArmy(sof);
 
         return !Bot.ShouldExit;
     }
