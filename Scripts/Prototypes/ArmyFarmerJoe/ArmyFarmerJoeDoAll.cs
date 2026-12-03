@@ -76,7 +76,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly CoreYnR YnR = new();
     private static readonly VerusDoomKnightClass VDK = new();
     private static readonly UnlockForgeEnhancements ForgeUnlock = new();
-    private static readonly CoreVHL VHLCore = new();
     private static readonly ArcanaInvoker AICore = new();
     private static readonly ShadowrealmMerge SRM = new();
     private static readonly Awescended AwescendedCore = new();
@@ -16897,8 +16896,199 @@ public class ArmyFarmerJoeDoAll
         return !Bot.ShouldExit;
     }
 
-    private bool RunStep4AVoidHighlord() =>
-        RunStep4AClassUnlock("STEP4A_VHL", "Void Highlord", () => VHLCore.GetVHL(rankUpClass: false));
+    #region Step 4A: Void Highlord + Roentgenium of Nulgath (coordinated)
+    // Void HighLord's Challenge (5660) gives 1 Roentgenium of Nulgath (max stack 25) and uses 1 Elders' Blood
+    // (daily 802, max stack 20). Void Highlord = 15 Roentgenium + Void Crystal A + Void Crystal B (2 Elders' Blood);
+    // Ravenous (9559 The Fiend Shard's Finale) needs 10 more, so this loop farms both (up to 25).
+    // User rule (2026-12-03): farm while Elders' Blood is in the inventory; once it runs out, skip and go on
+    // with the progression. A later run (next days) resumes here.
+    private const string RoentgeniumName = "Roentgenium of Nulgath";
+    private const string EldersBloodName = "Elders' Blood";
+    private const string NulgathChocolate = "Nulgath Shaped Chocolate";
+    private static readonly string[] VhlChallengeRewards = { "Void Highlord Armor", "Helm of the Highlord", "Highlord's Void Wrap" };
+
+    private static int OwnedQuantity(string name) =>
+        (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
+            .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
+            .Where(i => string.Equals(i?.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Sum(i => i.Quantity);
+
+    private static bool HasVoidHighlord() => CoreBots.Instance.CheckInventory("Void Highlord", 1, toInv: false);
+
+    private static bool IsRavenousUnlocked() => CoreBots.Instance.isCompletedBefore(9560, log: false);
+
+    private static int RoentgeniumTarget() => (HasVoidHighlord() ? 0 : 15) + (IsRavenousUnlocked() ? 0 : 10);
+
+    // Void Crystal B takes 2 Elders' Blood: keep them while it is missing, so VHL can be bought the same day.
+    private static int VhlBloodReserve() =>
+        !HasVoidHighlord() && !CoreBots.Instance.CheckInventory("Void Crystal B", 1, toInv: false) ? 2 : 0;
+
+    // 5660 turn-ins this account can still do today (limited by the target and by Elders' Blood).
+    private static int RoentgeniumRoundsLeft() =>
+        Math.Max(0, Math.Min(RoentgeniumTarget() - OwnedQuantity(RoentgeniumName),
+            OwnedQuantity(EldersBloodName) - VhlBloodReserve()));
+
+    private bool RunStep4AVoidHighlord()
+    {
+        CoreBots core = CoreBots.Instance;
+        const string voucher = "Voucher of Nulgath (non-mem)";
+        const string onyx = "Hadean Onyx of Nulgath";
+        const string crystalA = "Void Crystal A";
+        const string crystalB = "Void Crystal B";
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+        int Rounds() => RoentgeniumRoundsLeft();
+        bool NeedCrystalA() => !HasVoidHighlord() && !Has(crystalA);
+        bool NeedCrystalB() => !HasVoidHighlord() && !Has(crystalB);
+
+        if (Army.AllPlayersSatisfy("STEP4A_VHL_ALL_DONE", () => HasVoidHighlord() && Rounds() == 0))
+        {
+            RankUpClassForArmy("Void Highlord");
+            return !Bot.ShouldExit;
+        }
+
+        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP4A_VHL_{step}", done, work);
+        bool GroupFarm(string step, ClassType role, Func<bool> done, Action farm, string? map = null) =>
+            RunGroupFarmStep($"STEP4A_VHL_{step}", role, done, () =>
+            {
+                core.AddDrop(Nation.bagDrops);
+                farm();
+            }, map);
+        // Materials for every 5660 round still possible today, capped by the item's max stack.
+        bool RoundFarm(string step, ClassType role, string item, int perRound, int maxStack, Action<int> farm,
+            string? map = null)
+        {
+            int Needed() => Math.Min(maxStack, perRound * Rounds());
+            return GroupFarm(step, role, () => Rounds() == 0 || Has(item, Needed()), () => farm(Needed()), map);
+        }
+        int ApprovalFavorNeeded() => Math.Min(5000, 300 * Rounds());
+
+        // ---- Accept requirements (kept) and the bulk of the 5660 materials ----
+        if (!GroupFarm("VOUCHER_NONMEM", ClassType.Farm, () => Rounds() == 0 || Has(voucher),
+                () => FarmNationViaHydraSupplies(voucher, 1, false, () => Nation.FarmVoucher(false)), HydraSuppliesMap)
+            || !RunCoordinatedHuntStep("STEP4A_VHL_HADEAN_ONYX", 0, "tercessuinotlim", "Shadow of Nulgath", onyx, 1,
+                isTemp: false, role: ClassType.Boss, cell: "m4", pad: "Right", acceptQuest: false,
+                beforeHunt: c => c.AddDrop(onyx), isEnabled: () => Rounds() > 0 && !Has(onyx))
+            || !RoundFarm("UNI13", ClassType.Farm, Nation.Uni(13), 1, 13,
+                q => FarmNationViaHydraSupplies(Nation.Uni(13), q, false, () => Nation.FarmUni13(q)), HydraSuppliesMap)
+            || !RoundFarm("GEM_OF_NULGATH", ClassType.Farm, "Gem of Nulgath", 20, 1000,
+                q => FarmNationViaHydraSupplies("Gem of Nulgath", q, true, () => Nation.FarmGemofNulgath(q)), HydraSuppliesMap)
+            || !RoundFarm("TAINTED_GEM", ClassType.Farm, "Tainted Gem", 100, 1000,
+                q => FarmNationViaHydraSupplies("Tainted Gem", q, true, () => Nation.FarmTaintedGem(q)), HydraSuppliesMap)
+            || !RoundFarm("EMBLEM", ClassType.Farm, "Emblem of Nulgath", 20, 500, q => Nation.EmblemofNulgath(q))
+            || !GroupFarm("APPROVAL_FAVOR", ClassType.Farm,
+                () => Rounds() == 0
+                    || (Has("Nulgath's Approval", ApprovalFavorNeeded()) && Has("Archfiend's Favor", ApprovalFavorNeeded())),
+                () => Nation.ApprovalAndFavor(ApprovalFavorNeeded(), ApprovalFavorNeeded()))
+            // Nulgath Shaped Chocolate: 2M gold each (/citadel), one per round.
+            || !RunCoordinatedGoldStep("STEP4A_VHL_GOLD",
+                (int)Math.Min(int.MaxValue, 2_000_000L * Math.Max(0, Rounds() - OwnedQuantity(NulgathChocolate))),
+                () => Rounds() == 0))
+            return false;
+
+        // ---- 5660 rounds, 2 per batch (Essence of Nulgath: 50 per round, max stack 100) ----
+        void DoChallengeRound()
+        {
+            core.AddDrop(Nation.bagDrops);
+            core.AddDrop(RoentgeniumName);
+            foreach (string reward in VhlChallengeRewards.Where(r => !Has(r)))
+                core.AddDrop(reward);
+            UnbankIfOwned(EldersBloodName, voucher, onyx, Nation.Uni(13), "Gem of Nulgath", "Tainted Gem",
+                "Emblem of Nulgath", "Essence of Nulgath", "Nulgath's Approval", "Archfiend's Favor", NulgathChocolate,
+                "Black Knight Orb", "Aelita's Emerald");
+
+            // Normally all present (group steps above); the official farms cover any shortfall.
+            SetClass(ClassType.Farm);
+            Nation.FarmUni13(1);
+            Nation.FarmGemofNulgath(20);
+            Nation.FarmTaintedGem(100);
+            Nation.EmblemofNulgath(20);
+            Nation.EssenceofNulgath(50);
+            Nation.ApprovalAndFavor(300, 300);
+            // Black Knight Orb (max stack 1): 4 old bosses, trivial at Lv100.
+            Farm.BlackKnightOrb();
+            if (!Has("Aelita's Emerald"))
+                Adv.BuyItem("yulgar", 16, "Aelita's Emerald");
+            if (!Has(NulgathChocolate))
+                Adv.BuyItem("citadel", 44, 38316, shopItemID: 22367);
+
+            core.EnsureAccept(5660);
+            core.EnsureComplete(5660);
+            Bot.Wait.ForPickup(RoentgeniumName);
+            core.ToBank(VhlChallengeRewards);
+        }
+
+        for (int batch = 1; batch <= 13 && !Bot.ShouldExit; batch++)
+        {
+            if (Army.AllPlayersSatisfy($"STEP4A_VHL_ROENT_B{batch}_CHECK", () => Rounds() == 0))
+                break;
+
+            int batchTarget = OwnedQuantity(RoentgeniumName) + Math.Min(2, Rounds());
+            int BatchRounds() => Math.Min(Rounds(), Math.Max(0, batchTarget - OwnedQuantity(RoentgeniumName)));
+            bool BatchDone() => BatchRounds() == 0;
+
+            if (!GroupFarm($"ROENT_B{batch}_ESSENCE", ClassType.Farm,
+                    () => BatchDone() || Has("Essence of Nulgath", 50 * BatchRounds()),
+                    () => Nation.EssenceofNulgath(50 * BatchRounds()), "tercessuinotlim")
+                || !Solo($"ROENT_B{batch}_TURNIN", BatchDone, () =>
+                {
+                    while (!Bot.ShouldExit && !BatchDone())
+                    {
+                        int before = OwnedQuantity(RoentgeniumName);
+                        DoChallengeRound();
+                        if (OwnedQuantity(RoentgeniumName) <= before)
+                            break; // turn-in failed: the step's retry handles it
+                    }
+                }))
+                return false;
+        }
+
+        // ---- Void Crystal A (5660 gives 20 Unidentified 10 per round, so after the rounds) ----
+        if (!GroupFarm("CRYSTAL_A_UNI10", ClassType.Farm, () => !NeedCrystalA() || Has(Nation.Uni(10), 200),
+                () => Nation.FarmUni10(200))
+            || !GroupFarm("CRYSTAL_A_TAINTED_GEM", ClassType.Farm, () => !NeedCrystalA() || Has("Tainted Gem", 200),
+                () => FarmNationViaHydraSupplies("Tainted Gem", 200, true, () => Nation.FarmTaintedGem(200)), HydraSuppliesMap)
+            || !GroupFarm("CRYSTAL_A_DARK_CRYSTAL_SHARD", ClassType.Boss, () => !NeedCrystalA() || Has("Dark Crystal Shard", 200),
+                () => FarmNationViaHydraSupplies("Dark Crystal Shard", 200, true, () => Nation.FarmDarkCrystalShard(200)), HydraSuppliesMap)
+            || !GroupFarm("CRYSTAL_A_GEM_OF_NULGATH", ClassType.Farm, () => !NeedCrystalA() || Has("Gem of Nulgath", 150),
+                () => FarmNationViaHydraSupplies("Gem of Nulgath", 150, true, () => Nation.FarmGemofNulgath(150)), HydraSuppliesMap)
+            || !Solo("CRYSTAL_A_BUY", () => !NeedCrystalA(), () =>
+            {
+                UnbankIfOwned(Nation.Uni(10), "Tainted Gem", "Dark Crystal Shard", "Gem of Nulgath");
+                Adv.BuyItem("tercessuinotlim", 1355, crystalA);
+            }))
+            return false;
+
+        // ---- Void Crystal B (2 Elders' Blood: bought only when they are there, else skipped for today) ----
+        if (!GroupFarm("CRYSTAL_B_DIAMOND", ClassType.Farm, () => !NeedCrystalB() || Has("Diamond of Nulgath", 200),
+                () => FarmNationViaHydraSupplies("Diamond of Nulgath", 200, true, () => Nation.FarmDiamondofNulgath(200)), HydraSuppliesMap)
+            || !GroupFarm("CRYSTAL_B_BLOOD_GEM", ClassType.Boss, () => !NeedCrystalB() || Has("Blood Gem of the Archfiend", 30),
+                () => Nation.FarmBloodGem(30))
+            || !GroupFarm("CRYSTAL_B_TOTEM", ClassType.Boss, () => !NeedCrystalB() || Has("Totem of Nulgath", 15),
+                () => Nation.FarmTotemofNulgath(15))
+            || !Solo("CRYSTAL_B_BUY", () => !NeedCrystalB() || OwnedQuantity(EldersBloodName) < 2, () =>
+            {
+                UnbankIfOwned(EldersBloodName, "Diamond of Nulgath", "Blood Gem of the Archfiend", "Totem of Nulgath");
+                Adv.BuyItem("tercessuinotlim", 1355, crystalB);
+            }))
+            return false;
+
+        // ---- Void Highlord ----
+        if (!Solo("BUY", () => HasVoidHighlord() || OwnedQuantity(RoentgeniumName) < 15 || !Has(crystalA) || !Has(crystalB),
+                () =>
+                {
+                    UnbankIfOwned(RoentgeniumName, crystalA, crystalB);
+                    Adv.BuyItem("tercessuinotlim", 1355, "Void Highlord");
+                }))
+            return false;
+
+        if (!HasVoidHighlord())
+            core.Logger($"Void Highlord: not enough Elders' Blood yet ({OwnedQuantity(RoentgeniumName)}/15 Roentgenium, "
+                + $"Void Crystal B: {(Has(crystalB) ? "ok" : "missing")}). Skipping for today; a later run continues it.");
+
+        RankUpClassForArmy("Void Highlord");
+        return !Bot.ShouldExit;
+    }
+    #endregion Step 4A: Void Highlord + Roentgenium of Nulgath (coordinated)
 
     private bool RunStep4AArcanaInvoker() =>
         RunStep4AClassUnlock("STEP4A_AI", "Arcana Invoker", () => AICore.GetAI(rankUpClass: false));
@@ -17002,18 +17192,26 @@ public class ArmyFarmerJoeDoAll
         CoreBots core = CoreBots.Instance;
         bool IsRavenousDone() => core.isCompletedBefore(9560, log: false);
         bool HasInfernalArchFiend() => core.CheckInventory("Infernal ArchFiend", 1, toInv: false);
+        // Skip for today (user rule 2026-12-03): the Prime Fiend Shard story needs Void Highlord, and 9559 needs
+        // 10 Roentgenium (farmed in STEP4A_VHL while Elders' Blood lasts). 9555-9558 still run without them.
+        bool IsRavenousDoneOrWaiting() =>
+            IsRavenousDone()
+            || !HasVoidHighlord()
+            || (core.isCompletedBefore(9558, log: false)
+                && OwnedQuantity(RoentgeniumName) < 10
+                && RoentgeniumRoundsLeft() == 0);
 
         // Ensure 50 Bone Dust in case Prime Fiend Shard / Nulgath steps enter /tercessuinotlim.
         if (
             !RunCoordinatedCombatStep(
                 "STEP4A_RAVENOUS_BONE_DUST",
-                () => IsRavenousDone() || core.CheckInventory("Bone Dust", 50, toInv: false),
-                () => IsRavenousDone() || core.CheckInventory("Bone Dust", 50, toInv: false),
+                () => IsRavenousDoneOrWaiting() || core.CheckInventory("Bone Dust", 50, toInv: false),
+                () => IsRavenousDoneOrWaiting() || core.CheckInventory("Bone Dust", 50, toInv: false),
                 "*",
                 ClassType.Farm,
                 () =>
                 {
-                    if (IsRavenousDone() || core.CheckInventory("Bone Dust", 50))
+                    if (IsRavenousDoneOrWaiting() || core.CheckInventory("Bone Dust", 50))
                         return;
                     core.HuntMonster("battleunderb", "Skeleton Warrior", "Bone Dust", 50, isTemp: false);
                 },
@@ -17022,7 +17220,7 @@ public class ArmyFarmerJoeDoAll
         )
             return false;
 
-        if (!Army.AllPlayersSatisfy("STEP4A_RAVENOUS_ALL_DONE", IsRavenousDone))
+        if (!Army.AllPlayersSatisfy("STEP4A_RAVENOUS_ALL_DONE", IsRavenousDoneOrWaiting))
         {
             ApplySubgroupRoomSettings(4);
             try
@@ -17030,10 +17228,10 @@ public class ArmyFarmerJoeDoAll
                 if (
                     !RunCooperativeObjective(
                         "STEP4A_RAVENOUS_UNLOCK",
-                        IsRavenousDone,
+                        IsRavenousDoneOrWaiting,
                         () =>
                         {
-                            if (IsRavenousDone())
+                            if (IsRavenousDoneOrWaiting())
                                 return;
 
                             PrepareCombatLoadoutForArmy(ClassType.Solo);
@@ -17325,15 +17523,10 @@ public class ArmyFarmerJoeDoAll
 
         int GemShardsNeeded() => N(NeedLiberation(), 80) + N(NeedLynariaArmor(), 80);
         int OrnamentsNeeded() => N(NeedLiberation(), 60) + N(NeedValenArmor(), 60);
-        int VoucherCount(string name) =>
-            (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
-                .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
-                .Where(i => string.Equals(i?.Name, name, StringComparison.OrdinalIgnoreCase))
-                .Sum(i => i.Quantity);
         long GoldNeeded() =>
             Math.Max(0, N(NeedLiberation(), 20) + N(NeedLynariaArmor(), 8) + N(NeedValenArmor(), 8)
-                    - VoucherCount("Gold Voucher 100k")) * 100_000L
-            + Math.Max(0, N(Need(reforged), 100) - VoucherCount("Gold Voucher 500k")) * 500_000L;
+                    - OwnedQuantity("Gold Voucher 100k")) * 100_000L
+            + Math.Max(0, N(Need(reforged), 100) - OwnedQuantity("Gold Voucher 500k")) * 500_000L;
 
         if (Army.AllPlayersSatisfy("STEP4A_KE_ALL_HAVE", HasKE))
         {
