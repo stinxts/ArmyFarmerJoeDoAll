@@ -14304,25 +14304,26 @@ public class ArmyFarmerJoeDoAll
             && RunDoTTurnIn(Q, true, "Ascended Dragon of Time Morph", "Ascended Dragon of Time Wings");
     }
 
-    // MysteriousEgg.GetMysteriousEgg: the seven keys of the Deadly Dragons, then 6171.
-    private bool RunDoTMysteriousEgg()
+    // MysteriousEgg.GetMysteriousEgg: the seven keys of the Deadly Dragons, then 6171. DoT 7724 uses the egg up;
+    // Awescended (Hatch the Egg, 6914) needs a second one, with its own prefix and need.
+    private bool RunDoTMysteriousEgg(string prefix = "STEP3B_DOT_EGG", Func<bool>? needed = null)
     {
         CoreBots core = CoreBots.Instance;
         const int EggQuest = 6171;
-        bool Needed() => !IsDoTQuestDone(7724) && !core.CheckInventory("Mysterious Egg");
+        bool Needed() => needed?.Invoke() ?? (!IsDoTQuestDone(7724) && !core.CheckInventory("Mysterious Egg"));
 
         bool Key(string step, string map, string monster, string key, string? cell = null, string? pad = null, Action<CoreBots>? before = null) =>
-            RunCoordinatedHuntStep($"STEP3B_DOT_EGG_{step}", EggQuest, map, monster, key, 1, isTemp: false,
+            RunCoordinatedHuntStep($"{prefix}_{step}", EggQuest, map, monster, key, 1, isTemp: false,
                 role: ClassType.Boss, cell: cell, pad: pad, checkBankAlso: false, beforeHunt: before, isEnabled: Needed);
 
         return Key("PRIDE", "pride", "Valsarian", "Key of Pride", "r13", "Left")
             && Key("GLUTTONY", "gluttony", "Deflated Glutus", "Key of Gluttony", "Enter2", "Top")
             && Key("GREED", "greed", "Goregold", "Key of Greed", "r16", "Left")
-            && RunDoTSlothKey(Needed, EggQuest)
+            && RunDoTSlothKey(Needed, EggQuest, prefix)
             && Key("LUST", "lust", "Lascivia", "Key of Lust")
             && Key("ENVY", "maloth", "Maloth", "Key of Envy", before: _ => Bot.Quests.UpdateQuest(6000))
             && Key("WRATH", "wrath", "Gorgorath", "Key of Wrath")
-            && RunCoordinatedTurnInStep("STEP3B_DOT_EGG_TURNIN",
+            && RunCoordinatedTurnInStep($"{prefix}_TURNIN",
                 () => !Needed(),
                 () => !Needed(),
                 () =>
@@ -14337,18 +14338,18 @@ public class ArmyFarmerJoeDoAll
     // /sloth is quarantined: no one passes the gate without a Hazmat Suit (wiki, Lim's quest
     // "Protective Gear Required"). Core7DD.HazMatSuit gets the temp suit (quest 5944) and equips it
     // by packet, so every account (helpers too) takes one before the Phlegnn fight.
-    private bool RunDoTSlothKey(Func<bool> eggNeeded, int eggQuest)
+    private bool RunDoTSlothKey(Func<bool> eggNeeded, int eggQuest, string prefix)
     {
         CoreBots core = CoreBots.Instance;
         bool HasKey() => !eggNeeded() || core.CheckInventory("Key of Sloth");
 
-        if (Army.AllPlayersSatisfy("STEP3B_DOT_EGG_SLOTH_ALL_HAVE", HasKey))
+        if (Army.AllPlayersSatisfy($"{prefix}_SLOTH_ALL_HAVE", HasKey))
             return !Bot.ShouldExit;
 
-        return RunSoloOkStep("STEP3B_DOT_EGG_SLOTH_HAZMAT",
+        return RunSoloOkStep($"{prefix}_SLOTH_HAZMAT",
                 () => Bot.TempInv.Contains(40710),
                 () => DD.HazMatSuit())
-            && RunCoordinatedCombatStep("STEP3B_DOT_EGG_SLOTH",
+            && RunCoordinatedCombatStep($"{prefix}_SLOTH",
                 HasKey,
                 HasKey,
                 "Phlegnn",
@@ -17305,31 +17306,417 @@ public class ArmyFarmerJoeDoAll
         );
     }
 
+    #region Step 4A: Awescended (coordinated)
+    // Awe-scention (official Awescended.cs, 8035-8042 + /museum shop) split per component
+    // (.agents/plans/awescended-split.md). Old stories that are trivial at Lv100 (J6, Bamboozle, Djinn Gate,
+    // Silver Exalted Paladin, Hatch the Egg, BLoD) run the official method with helpers; real bosses are
+    // synced Army fights. Seppy Helm, SRoD and the ADK 6798 rewards come from VDK (fallbacks only).
+    // User rule (2026-12-03, as VHL): Original Drakath Armor needs 13 Dage's Scroll Fragment (daily) and
+    // BLoD (Mine Crafting dailies); when they are missing, farm the rest and skip 8042 until a later run.
+    private static readonly SEP AweSEP = new();
+    private static readonly J6Saga AweJ6 = new();
+    private static readonly Bamboozle AweBamboozle = new();
+    private static readonly HatchTheEgg AweHatch = new();
+    private static readonly SepulchuresOriginalHelm AweSeppy = new();
+    private static readonly DrakathArmorBot AweDrakathArmor = new();
+
     private bool RunStep4AAwescended()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsAwescendedDone() =>
-            core.isCompletedBefore(8042, log: false) && core.CheckInventory("Awescended", 1, toInv: false);
+        string[] museumSet = { "Awescended", "Awescended Omni Armblades", "Awescended Omni Cowl", "Awescended Omni Wings" };
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+        bool QDone(int questId) => core.isCompletedBefore(questId, log: false);
+        bool AweDone() => QDone(8042) && museumSet.All(i => Has(i));
 
-        return RunSubgroupCooperativeObjective(
-            4,
-            "STEP4A_AWESCENDED",
-            IsAwescendedDone,
-            () =>
-            {
-                if (IsAwescendedDone())
-                    return;
+        if (Army.AllPlayersSatisfy("STEP4A_AWE_ALL_DONE", AweDone))
+            return !Bot.ShouldExit;
 
-                PrepareCombatLoadoutForArmy(ClassType.Solo);
-                AwescendedCore.GetAwe();
-            },
-            (targetPlayerNumber, targetPlayerName) =>
+        bool Need8040() => !QDone(8040);
+        bool Need8041() => !QDone(8041);
+        bool Need8042() => !QDone(8042);
+        bool Need8041Item(string item) => Need8041() && !Has(item);
+        bool Need8042Item(string item) => Need8042() && !Has(item);
+
+        bool Solo(string step, Func<bool> done, Action work, ClassType loadout = ClassType.Solo) =>
+            RunSoloOkStep($"STEP4A_AWE_{step}", done, () =>
             {
-                Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-            },
-            prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Solo)
-        );
+                PrepareCombatLoadoutForArmy(loadout);
+                work();
+            });
+        bool Hunt(string step, Func<bool> enabled, int questId, string map, string monster, string item, int quant,
+            ClassType role = ClassType.Boss, string? cell = null, string? pad = null, Action<CoreBots>? before = null) =>
+            RunCoordinatedHuntStep($"STEP4A_AWE_{step}", questId, map, monster, item, quant, isTemp: false, role: role,
+                cell: cell, pad: pad, beforeHunt: before, isEnabled: enabled);
+        bool TurnIn(string step, Func<bool> done, Action work) =>
+            RunCoordinatedTurnInStep($"STEP4A_AWE_{step}", done, done, work);
+        bool Fight(string step, Func<bool> done, string map, string monster, Action work) =>
+            RunCoordinatedCombatStep($"STEP4A_AWE_{step}", done, done, monster, ClassType.Boss, () =>
+            {
+                if (!done())
+                    work();
+            }, targetMap: map);
+
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+
+        // ---- 8035-8039: old bosses and mobs ----
+        if (!RunCoordinatedStoryChain("STEP4A_AWE_LORE", new CoordinatedStoryStep[]
+            {
+                new(8035, "uppercity", "*", c =>
+                {
+                    c.EnsureAccept(8035);
+                    c.KillMonster("uppercity", "r3", "Left", "Chaos Egg", "Fossilized Egg Yolk", 12);
+                    Bot.Quests.UpdateQuest(567);
+                    c.KillMonster("lycanwar", "Boss", "Left", "Edvard", "Stone Mask");
+                    c.HuntMonster("odokuro", "O-dokuro", "Ancient Bone", 6);
+                    c.HuntMonster("cornelis", "Stone Golem", "Block Head", isTemp: false);
+                    c.EnsureComplete(8035);
+                }, S),
+                new(8036, "deathsrealm", "*", c =>
+                {
+                    c.EnsureAccept(8036);
+                    c.KillMonster("deathsrealm", "Frame3", "Down", "Undead Mage", "Enchanted Manuscript", 8);
+                    c.KillMonster("citadel", "m14", "Left", "Grand Inquisitor", "Rite of Renewal");
+                    c.KillMonster("marsh", "Forest3", "Left", "Dark Witch", "Coven's Sigil");
+                    c.KillMonster("gilead", "r4", "Left", "*", "Spell Stone", 10);
+                    c.EnsureComplete(8036);
+                }, F),
+                new(8037, "thunderfang", "*", c =>
+                {
+                    c.EnsureAccept(8037);
+                    c.KillMonster("thunderfang", "r2", "Left", "Energy Elemental", "Supercharged Gem", 8);
+                    c.HuntMonster("lab", "Frank", "Lightning Capacitor", 5);
+                    c.KillMonster("boxes", "Boss", "Center", "Sneeviltron", "Wooden Control Panel");
+                    c.KillMonster("mqlesson", "Boss", "Left", "Dragonoid", "Dragonoid Core");
+                    c.EnsureComplete(8037);
+                }, S),
+                new(8038, "yokaiwar", "*", c =>
+                {
+                    c.EnsureAccept(8038);
+                    c.KillMonster("yokaiwar", "Boss", "Left", "O-dokuro's Head", "O-dokuro's Tooth", isTemp: false);
+                    c.KillMonster("wardwarf", "r4", "Left", "D'wain Jonsen", "D'wain Jonsen's Stinger");
+                    c.KillMonster("mythsongwar", "War2", "Left", "*", "Music Pirate's Instrument of War", 6);
+                    Bot.Quests.UpdateQuest(1170);
+                    c.KillMonster("shadowfallwar", "Inside", "Right", "Noxus", "Noxus' Necromancy Robe");
+                    c.EnsureComplete(8038);
+                }, S),
+                new(8039, "crashsite", "*", c =>
+                {
+                    c.EnsureAccept(8039);
+                    c.HuntMonster("crashsite", "Barrier Bot", "Dwakel Shield Generator", 2);
+                    c.HuntMonster("crashsite", "Dwakel Warrior", "Dwakel Weapon", 10);
+                    c.HuntMonster("crashsite", "Mithril Man", "Mithril Man's Power Armor", 1);
+                    c.HuntMonster("crashsite", "ProtoSartorium", "Protosartorium's Power Armor", 1);
+                    c.EnsureComplete(8039);
+                }, S),
+            }))
+            return false;
+
+        // ---- 8040 Artifact Hunting ----
+        const string staff = "The Supreme Arcane Staff";
+        if (!Fight("8040_LEDGERMAYNE", () => !Need8040() || Has(staff), "ledgermayne", "Ledgermayne", () =>
+                {
+                    core.AddDrop(staff);
+                    core.EnsureAccept(8040);
+                    Bot.Events.ExtensionPacketReceived -= LedgermayneZoneListener;
+                    Bot.Events.ExtensionPacketReceived += LedgermayneZoneListener;
+                    try
+                    {
+                        core.HuntMonster("ledgermayne", "Ledgermayne", staff, isTemp: false);
+                    }
+                    finally
+                    {
+                        Bot.Events.ExtensionPacketReceived -= LedgermayneZoneListener;
+                    }
+                })
+            || !Solo("8040_BLOD_HANDLE", () => !Need8040() || Has("Blinding Light of Destiny Handle"),
+                () => Adv.BuyItem("doomwood", 276, "Blinding Light of Destiny Handle"))
+            || !Solo("8040_SROD", () => !Need8040() || Has("ShadowReaper Of Doom"), () => SRoDCore.ShadowReaperOfDoom())
+            || !Solo("8040_BLADE_OF_AWE",
+                () => !Need8040() || (Has("Blade of Awe") && Farm.FactionRank("Blade of Awe") >= 10),
+                () => Farm.BladeofAweREP(10, true), F)
+            || !Hunt("8040_MIRROR_SHIELD", Need8040, 8040, "cornelis", "Gargoyle", "Mirror Shield Fragment", 50, F,
+                "Side1", "Left")
+            || !TurnIn("8040_TURNIN", () => !Need8040(), () =>
+                {
+                    UnbankIfOwned(staff, "ShadowReaper Of Doom", "Blade of Awe", "Mirror Shield Fragment",
+                        "Blinding Light of Destiny Handle");
+                    core.EnsureAccept(8040);
+                    core.EnsureComplete(8040);
+                }))
+            return false;
+
+        // ---- 8041 What Does Lore Have in Store? ----
+        bool NeedFandH() => Need8041Item("Fortitude + Hubris");
+        bool NeedHubris() => NeedFandH() && !Has("Hubris");
+        bool NeedFortitude() => NeedFandH() && !Has("Fortitude");
+        bool NeedSDD() => Need8041Item("Shadow Dragon Defender");
+        bool NeedEgg() => NeedSDD() && !QDone(6914) && !Has("Mysterious Egg");
+        string[] fhDrops = { "Hubris's Final Blade Shard", "Hubris' Magic Essence", "Hubris", "Fortitude's Blade Shards",
+            "Fortitude's Magic Essence", "Fortitude", "Fortitude + Hubris" };
+
+        if (!Hunt("8041_VADEN_TOKENS", () => Need8041Item("Vaden's Helm"), 8041, "bonecastlec", "Vaden",
+                "Vaden Helm Token", 333, cell: "r25", pad: "Bottom")
+            || !Solo("8041_VADEN_HELM", () => !Need8041Item("Vaden's Helm"),
+                () => core.BuyItem("bonecastlec", 1242, "Vaden's Helm", shopItemID: 3740))
+            || !Solo("8041_ARMOR_OF_ZULAR", () => !Need8041Item("Armor of Zular"), () => AwescendedCore.ArmorOfZular(), F)
+            // Fortitude + Hubris: story 6593-6603, then the boss parts together.
+            || !RunCoordinatedStoryChain("STEP4A_AWE_FH", new CoordinatedStoryStep[]
+                {
+                    StoryKill(6593, "stalagbite", "Balboa", S),
+                    new(6594, "pines", "*", c =>
+                    {
+                        c.EnsureAccept(6594);
+                        c.HuntMonster("pines", "Red Shell Turtle", "Turtle Shell");
+                        c.HuntMonster("pines", "Pine Grizzly", "Coffee Beans of Awakeness");
+                        c.HuntMonster("pines", "Pine Troll", "String Fibers", 5);
+                        Story.MapItemQuest(6594, "tavern", 6114);
+                    }, F),
+                    StoryKill(6595, "river", "Kuro", S),
+                    new(6596, "maul", "*", c =>
+                    {
+                        c.EnsureAccept(6596);
+                        c.GetMapItem(6116, 1, "maul");
+                        c.HuntMonster("maul", "Creature Creation", "Ebil Limbs", 5);
+                        c.EnsureComplete(6596);
+                        c.SellItem("Zorbak's Secret G-Rave Key");
+                    }, F),
+                    StoryKill(6598, "shadowrealm", "Shadow Lord", S),
+                    StoryKill(6599, "dragontown", "Chaos Fluffy", S),
+                    new(6600, "mountfrost", "Snow Golem", c =>
+                    {
+                        c.EnsureAccept(6600);
+                        c.GetMapItem(6115, 1, "david");
+                        c.HuntMonster("mountfrost", "Snow Golem", "Golems Defeated", 20);
+                        c.EnsureComplete(6600);
+                    }, F),
+                    StoryKill(6601, "northpointe", "Wyvern"),
+                    new(6602, "museum", "*", () => Story.BuyQuest(6602, "museum", 1653, "Sword's Cost"), isCombat: false),
+                    StoryKill(6603, "razorclaw", "Enraged Razorclaw", S),
+                }, isEnabled: NeedFandH, "Zorbak's Secret G-Rave Key", "Sword's Cost", "Shards of the Sword")
+            || !Hunt("FH_HUBRIS_BLADE_SHARD", NeedHubris, 6604, "doomwood", "Doomwood Ectomancer",
+                "Hubris's Final Blade Shard", 1, F, "r6a", "Right", c => c.AddDrop(fhDrops))
+            || !Hunt("FH_STYX_HYDRA", NeedHubris, 6604, "styx", "Styx Hydra", "Hubris' Magic Essence", 50,
+                before: c => c.AddDrop(fhDrops))
+            // Hubris' Handle is temp: Trigoras and the turn-in in the same work.
+            || !Fight("FH_HUBRIS_TRIGORAS", () => !NeedHubris(), "trigoras", "Trigoras", () =>
+                {
+                    core.AddDrop(fhDrops);
+                    UnbankIfOwned("Hubris's Final Blade Shard", "Hubris' Magic Essence");
+                    core.EnsureAccept(6604);
+                    core.KillTrigoras("Hubris' Handle", isTemp: true);
+                    core.EnsureComplete(6604);
+                    Bot.Wait.ForPickup("Hubris");
+                })
+            || !Hunt("FH_MUMMY_SHARDS", NeedFortitude, 6605, "mummies", "Mummy", "Fortitude's Blade Shards", 100, F,
+                before: c => { c.AddDrop(fhDrops); Bot.Quests.UpdateQuest(4616); })
+            || !Hunt("FH_DESTERRAT_MOYA", NeedFortitude, 6605, "banished", "Desterrat Moya", "Fortitude's Magic Essence", 50,
+                before: c => c.AddDrop(fhDrops))
+            // Fortitude's Handle is temp: Enfield and the turn-in in the same work.
+            || !Fight("FH_FORTITUDE_ENFIELD", () => !NeedFortitude(), "iceplane", "Enfield", () =>
+                {
+                    core.AddDrop(fhDrops);
+                    UnbankIfOwned("Fortitude's Blade Shards", "Fortitude's Magic Essence");
+                    core.EnsureAccept(6605);
+                    core.HuntMonster("iceplane", "Enfield", "Fortitude's Handle");
+                    core.EnsureComplete(6605);
+                    Bot.Wait.ForPickup("Fortitude");
+                })
+            || !Fight("FH_ASPECTS", () => !NeedFandH(), "skytower", "*", () =>
+                {
+                    core.AddDrop(fhDrops);
+                    UnbankIfOwned("Hubris", "Fortitude");
+                    // As the official: KillQuest hunts the quest's requirements from both Aspects.
+                    Story.KillQuest(6606, "skytower", new[] { "Aspect of Good", "Aspect of Evil" });
+                    Bot.Wait.ForPickup("Fortitude + Hubris");
+                })
+            // Shadow Dragon Defender: DoT 7724 used the first Mysterious Egg up; Hatch the Egg needs another.
+            || !RunDoTMysteriousEgg("STEP4A_AWE_EGG", NeedEgg)
+            || !Solo("8041_HATCH_THE_EGG", () => !NeedSDD() || (QDone(6914) && Has("Manticore Cub Pet")),
+                () => AweHatch.Hatch(), F)
+            || !Solo("8041_SHADOW_DRAGON_DEFENDER", () => !NeedSDD(), () =>
+                {
+                    core.BuyItem("mysteriousegg", 1728, "Shadow Dragon Defender");
+                    core.ToBank("Manticore Cub Pet");
+                })
+            || !Solo("8041_SILVER_EXALTED_PALADIN", () => !Need8041Item("Silver Exalted Paladin"),
+                () => AweSEP.SilverExaltedPaladin())
+            || !Solo("8041_BAMBOOZLE", () => !Need8041() || QDone(7292), () => AweBamboozle.BamboozleQuest())
+            || !Solo("8041_J6", () => !Need8041() || QDone(2858), () => AweJ6.J6())
+            || !Solo("8041_VALOTHS_CANNON", () => !Need8041() || core.CheckInventory(60685, toInv: false), DoValothsCannon, F)
+            || !TurnIn("8041_TURNIN", () => !Need8041(), () =>
+                {
+                    UnbankIfOwned("Armor of Zular", "Fortitude + Hubris", "Silver Exalted Paladin", "Shadow Dragon Defender",
+                        "Valoth's Cannon of Doom", "Vaden's Helm");
+                    core.EnsureAccept(8041);
+                    core.EnsureComplete(8041);
+                }))
+            return false;
+
+        void DoValothsCannon()
+        {
+            core.AddDrop(60685);
+            core.AddDrop("Floozer", "Rainbow Moonstone");
+            core.EnsureAccept(8043);
+            Adv.BuyItem("crashruins", 1212, "Valoth's Broken Cannon");
+            Adv.BuyItem("hyperspace", 603, "Peanut");
+            if (!Has("Floozer"))
+            {
+                core.EnsureAccept(7290);
+                if (!Has("Rainbow Moonstone"))
+                {
+                    core.EnsureAccept(7291);
+                    core.HuntMonster("earthstorm", "Sapphire Golem", "Chip of Sapphire");
+                    core.HuntMonster("earthstorm", "Ruby Golem", "Chip of Ruby");
+                    core.HuntMonster("earthstorm", "Emerald Golem", "Chip of Emerald");
+                    core.HuntMonster("earthstorm", "Diamond Golem", "Chip of Diamond");
+                    core.EnsureComplete(7291);
+                    Bot.Wait.ForPickup("Rainbow Moonstone");
+                }
+                core.EnsureComplete(7290);
+                Bot.Wait.ForPickup("Floozer");
+            }
+            core.EnsureComplete(8043);
+            Bot.Wait.ForPickup("Valoth's Cannon of Doom");
+        }
+
+        // ---- 8042 Awe-scention: Armor of Awe + Helm of Awe (relics from Ultra bosses, CoreAwe.GetAweRelic) ----
+        bool guardian = IsAweGuardian();
+        const string legendPass = "Legendary Awe Pass", guardianPass = "Guardian Awe Pass", armorPass = "Armor of Awe Pass";
+        string RelicPass(bool pauldron) => guardian ? guardianPass : (core.IsMember && !pauldron) ? legendPass : armorPass;
+        bool NeedArmorOfAwe() => Need8042Item("Armor of Awe");
+        bool NeedHelmOfAwe() => Need8042Item("Helm of Awe");
+
+        bool Relic(string part, int legendQuest, int fragments, int shards, string map, string monster, Func<bool> needGear)
+        {
+            bool pauldron = part == "Pauldron";
+            string relic = $"{part} Relic", fragment = $"{part} Fragment", shard = $"{part} Shard";
+            string pass = RelicPass(pauldron);
+            // Official: Pauldron uses 4162 (Armor of Awe Pass) for members too; the others Legend/Guardian/base.
+            int questId = pauldron ? (guardian ? 4161 : 4162) : guardian ? legendQuest + 1 : core.IsMember ? legendQuest : legendQuest + 2;
+            bool NeedRelic() => needGear() && !Has(relic);
+            return Solo($"{part.ToUpperInvariant()}_PASS", () => !NeedRelic() || Has(fragment, fragments) || Has(pass), () =>
+                    {
+                        if (pass == guardianPass)
+                            core.BuyItem("tower", 53, 29403, shopItemID: 18569);
+                        else if (pass == legendPass)
+                            core.BuyItem("museum", 1130, 29402, shopItemID: 18580);
+                        else
+                            core.BuyItem("museum", 1130, 29404, shopItemID: 18579);
+                    })
+                && RunArmyQuestFarm($"STEP4A_AWE_{part.ToUpperInvariant()}_FRAGMENT", map, NeedRelic, fragment, fragments,
+                    questId, 0, () =>
+                    {
+                        core.AddDrop(shard);
+                        UnbankIfOwned(pass);
+                        if (map == "doomvaultb")
+                            core.KillMonster(map, "r26", "Left", monster, shard, shards, false);
+                        else
+                            core.HuntMonster(map, monster, shard, shards, false);
+                    })
+                && Solo($"{part.ToUpperInvariant()}_RELIC", () => !NeedRelic(), () =>
+                    {
+                        UnbankIfOwned(fragment);
+                        core.BuyItem("museum", 1129, relic);
+                    });
+        }
+
+        if (!Relic("Pauldron", 4160, 15, 15, "gravestrike", "Ultra Akriloth", NeedArmorOfAwe)
+            || !Relic("Breastplate", 4163, 10, 10, "aqlesson", "Carnax", NeedArmorOfAwe)
+            || !Relic("Vambrace", 4166, 15, 15, "bloodtitan", "Ultra Blood Titan", NeedArmorOfAwe)
+            || !Relic("Gauntlet", 4169, 25, 5, "alteonbattle", "ULTRA Alteon", NeedArmorOfAwe)
+            || !Relic("Greaves", 4172, 10, 15, "bosschallenge", "Mutated Void Dragon", NeedArmorOfAwe)
+            || !Solo("ARMOR_OF_AWE", () => !NeedArmorOfAwe(), () =>
+                {
+                    UnbankIfOwned("Pauldron Relic", "Breastplate Relic", "Vambrace Relic", "Gauntlet Relic", "Greaves Relic");
+                    core.BuyItem("museum", 1129, "Armor of Awe");
+                    BankIfPresent(legendPass, guardianPass, armorPass);
+                })
+            || !Relic("Helm", 4175, 10, 5, "doomvaultb", "Undead Raxgore", NeedHelmOfAwe)
+            || !Solo("HELM_OF_AWE", () => !NeedHelmOfAwe(), () =>
+                {
+                    UnbankIfOwned("Helm Relic");
+                    core.BuyItem("museum", 1129, "Helm of Awe");
+                    BankIfPresent(legendPass, guardianPass, armorPass);
+                }))
+            return false;
+
+        // ---- 8042: Seppy Helm / Arch DoomKnight (done by VDK; official fallbacks) ----
+        if (!Solo("SEPPY_HELM", () => !Need8042Item("Sepulchure's Original Helm"), () => AweSeppy.DoAll())
+            || !Solo("ARCH_DOOMKNIGHT", () => !Need8042Item("Arch DoomKnight"), () => ADKCore.DoAll(true)))
+            return false;
+
+        // ---- 8042: Original Drakath Armor (3882 Build Drakath's Armor, then /confrontation shop) ----
+        const string blod = "Blinding Light of Destiny";
+        const int drakathToken = 60796; // Get Your Original Drakath's Armor
+        bool NeedDrakath() => Need8042Item("Original Drakath Armor") && !core.CheckInventory(drakathToken, toInv: false);
+        bool blodTried = false;
+        bool NeedDrakathMats() => NeedDrakath() && Has(blod);
+
+        if (!Solo("DRAKATH_BLOD", () => !NeedDrakath() || Has(blod) || blodTried, () =>
+                {
+                    // Weapon metals come from the Mine Crafting daily: when one is missing the official logs and
+                    // stops, so one try per run; a later run continues.
+                    blodTried = true;
+                    BLoD.BlindingLightOfDestiny(BLODMethod.Fewest_Hours);
+                }, F)
+            || !Solo("DRAKATH_CHAOS_REP", () => !NeedDrakathMats() || Farm.FactionRank("Chaos") >= 10,
+                () => Farm.ChaosREP(), F)
+            || !RunGroupFarmStep("STEP4A_AWE_DRAKATH_UNI13", F, () => !NeedDrakathMats() || Has(Nation.Uni(13), 3),
+                () =>
+                {
+                    core.AddDrop(Nation.bagDrops);
+                    FarmNationViaHydraSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3));
+                }, HydraSuppliesMap)
+            || !Solo("DRAKATH_LE_CHOCOLAT", () => !NeedDrakathMats() || Has("Le Chocolat"),
+                () => Adv.BuyItem("hyperspace", 194, "Le Chocolat"))
+            || !Hunt("DRAKATH_TREASURE_CHEST", NeedDrakathMats, 3882, "swordhavenundead", "*", "Treasure Chest", 100, F,
+                "Left", "Right")
+            || !Hunt("DRAKATH_FACE_OF_CHAOS", NeedDrakathMats, 3882, "ultradrakath", "Champion of Chaos", "Face of Chaos", 1,
+                cell: "r1", pad: "Left")
+            || !TurnIn("DRAKATH_3882", () => !NeedDrakathMats() || !Has("Dage's Scroll Fragment", 13), () =>
+                {
+                    UnbankIfOwned(blod, "Blade of Awe", "Face of Chaos", "Dage's Scroll Fragment", Nation.Uni(13),
+                        "Le Chocolat", "Treasure Chest");
+                    core.AddDrop(drakathToken);
+                    core.EnsureAccept(3882);
+                    core.EnsureComplete(3882);
+                    Bot.Wait.ForPickup(drakathToken);
+                })
+            || !Solo("DRAKATH_ARMOR_BUY",
+                () => !Need8042Item("Original Drakath Armor") || !core.CheckInventory(drakathToken, toInv: false),
+                () =>
+                {
+                    UnbankIfOwned("Get Your Original Drakath's Armor");
+                    AweDrakathArmor.DrakathOriginalArmor();
+                }))
+            return false;
+
+        // ---- 8042: Ektorax parts, turn-in (skipped while a daily-bound item is missing), museum set ----
+        string[] awe8042 = { "Helm of Awe", "Original Drakath Armor", "Sepulchure's Original Helm", "Arch DoomKnight",
+            "Armor of Awe" };
+        if (!Hunt("8042_EKTORAX", Need8042, 8042, "ectocave", "Ektorax", "Bin Jett's Salvaged Armor Part", 50)
+            || !TurnIn("8042_TURNIN",
+                () => !Need8042() || !awe8042.All(i => Has(i)) || !Has("Bin Jett's Salvaged Armor Part", 50), () =>
+                {
+                    UnbankIfOwned(awe8042);
+                    UnbankIfOwned("Bin Jett's Salvaged Armor Part");
+                    core.EnsureAccept(8042);
+                    core.EnsureComplete(8042);
+                })
+            || !Solo("MUSEUM_SET", () => !QDone(8042) || museumSet.All(i => Has(i)), () =>
+                {
+                    foreach (string item in museumSet.Where(i => !Has(i)))
+                        core.BuyItem("museum", 1994, item);
+                }))
+            return false;
+
+        if (!AweDone())
+            core.Logger("Awescended: waiting for daily-bound items (Dage's Scroll Fragment x13 / BLoD metals). "
+                + "Skipping for today; a later run continues it.");
+        return !Bot.ShouldExit;
     }
+    #endregion Step 4A: Awescended (coordinated)
 
     // Celestial Past (official CelestialPast.cs, 7674-7681) split into synced Army steps.
     // Well Guardian (Lv 50, 171k HP) is fought together. 7681 "Azalith Faced" is a confront quest:
