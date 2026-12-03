@@ -984,6 +984,8 @@ public class CoreArmyFJ
                             localPlayerNumber == supportPlayerNumber
                             || (!scopedHelpers.Contains(supportPlayerNumber) && helperIndex == 0);
 
+                        helperPendingPlayers = new HashSet<int>(pendingPlayers);
+
                         int helpedPlayerNumber = targetPlayerNumber;
                         lastHelpTargetFinished = false;
                         lastHelpTargetCheckTick = unchecked(Environment.TickCount - 1000);
@@ -999,6 +1001,7 @@ public class CoreArmyFJ
                         {
                             IsHelpingTeammate = false;
                             helpTargetFinished = null;
+                            helperPendingPlayers.Clear();
                         }
                     }
                 }
@@ -3512,6 +3515,9 @@ public class CoreArmyFJ
                 ? SupportHelperPriority.FirstOrDefault(HasClassInInventory) ?? baseRoleClass
                 : baseRoleClass;
 
+        if (compositionType != ClassType.Farm && IsSupportClassName(expectedClass))
+            expectedClass = PickSupportNotInRoom(expectedClass!, baseRoleClass, roleIsSupport);
+
         if (
             string.IsNullOrWhiteSpace(expectedClass)
             || CoreBots.IsGenericClass(expectedClass)
@@ -3522,6 +3528,99 @@ public class CoreArmyFJ
         }
 
         SwitchClassOutsideCombatRoom(expectedClass);
+    }
+
+    // Support classes do not stack (two LoO in one room waste a seat). Outside Farm objectives a
+    // helper looks at the classes worn in the helped teammate's room and takes the first owned
+    // support nobody else wears; with none left, a temporary support helper goes back to its own
+    // class. Ties between helpers go to the lower player number (pending teammates and non-Army
+    // players never yield), so two helpers never swap classes back and forth.
+    private HashSet<int> helperPendingPlayers = new();
+    private Dictionary<string, string> roomClassesCache = new(StringComparer.OrdinalIgnoreCase);
+    private string roomClassesCacheKey = string.Empty;
+    private DateTime roomClassesCacheAt = DateTime.MinValue;
+    private string loggedSupportDedupe = string.Empty;
+
+    private string? PickSupportNotInRoom(string wanted, string? baseRoleClass, bool roleIsSupport)
+    {
+        Dictionary<string, string> worn = ReadClassesWornByOthersInRoom();
+        if (worn.Count == 0 || !SupportTakenInRoom(wanted, worn))
+            return wanted;
+
+        string? pick = SupportHelperPriority.FirstOrDefault(c =>
+            HasClassInInventory(c) && !SupportTakenInRoom(c, worn)
+        );
+        pick ??= roleIsSupport ? wanted : baseRoleClass;
+
+        string logKey = $"{DescribeCurrentRoom()}:{wanted}:{pick}";
+        if (logKey != loggedSupportDedupe)
+        {
+            loggedSupportDedupe = logKey;
+            string holders = string.Join(", ", worn.Where(kv => string.Equals(kv.Value, wanted, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key));
+            Core.Logger(
+                $"Support '{wanted}' is already worn in /{DescribeCurrentRoom()} by {holders}; helper uses '{pick ?? "(none)"}' instead.",
+                "CoreArmyFJ"
+            );
+        }
+        return pick;
+    }
+
+    private bool SupportTakenInRoom(string className, Dictionary<string, string> worn)
+    {
+        int localPlayerNumber = armyPlayerIndex + 1;
+        foreach (KeyValuePair<string, string> entry in worn)
+        {
+            if (!string.Equals(entry.Value, className, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            int playerNumber = Array.FindIndex(armyPlayers, p => string.Equals(p, entry.Key, StringComparison.OrdinalIgnoreCase)) + 1;
+            if (playerNumber <= 0 || helperPendingPlayers.Contains(playerNumber) || playerNumber < localPlayerNumber)
+                return true;
+        }
+        return false;
+    }
+
+    // Player name -> class name for everyone else in the current room. PlayerInfo has no class,
+    // so it is read from the avatar's objData; players whose data is not loaded yet are skipped.
+    private Dictionary<string, string> ReadClassesWornByOthersInRoom()
+    {
+        string key = DescribeCurrentRoom();
+        if (key == roomClassesCacheKey && DateTime.UtcNow - roomClassesCacheAt < TimeSpan.FromSeconds(3))
+            return roomClassesCache;
+
+        Dictionary<string, string> worn = new(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string self = NormalizeArmyUsername(armyUsername);
+            foreach (var player in Bot.Map?.Players?.ToList() ?? new())
+            {
+                string name = NormalizeArmyUsername(player?.Name);
+                if (player == null || string.IsNullOrEmpty(name) || name == self)
+                    continue;
+
+                string? className = null;
+                try
+                {
+                    className = Bot.Flash.GetGameObject<string>($"world.avatars.{player.EntID}.objData.strClassName");
+                }
+                catch
+                {
+                    // Avatar data not loaded yet.
+                }
+
+                if (!string.IsNullOrWhiteSpace(className))
+                    worn[name] = className.Trim();
+            }
+        }
+        catch
+        {
+            // Map players unavailable during a join: treat the room as unknown.
+        }
+
+        roomClassesCache = worn;
+        roomClassesCacheKey = key;
+        roomClassesCacheAt = DateTime.UtcNow;
+        return worn;
     }
 
     private void SwitchClassOutsideCombatRoom(string targetClass)
