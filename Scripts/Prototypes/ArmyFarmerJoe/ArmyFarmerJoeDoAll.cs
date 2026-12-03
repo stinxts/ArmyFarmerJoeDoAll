@@ -23,7 +23,6 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Other/Classes/ArcanaInvoker[Non-Insignia].cs
 //cs_include Scripts/Hollowborn/MergeShops/ShadowRealmMerge.cs
 //cs_include Scripts/Good/GearOfAwe/Awescended.cs
-//cs_include Scripts/Story/QueenofMonsters/Extra/CelestialPast.cs
 //cs_include Scripts/Other/Classes/KathoolAdept.cs
 //cs_include Scripts/Other/Classes/ScionofFlames.cs
 //cs_include Scripts/Tools/BankAllItems.cs
@@ -72,7 +71,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly ArcanaInvoker AICore = new();
     private static readonly ShadowrealmMerge SRM = new();
     private static readonly Awescended AwescendedCore = new();
-    private static readonly CelestialPast CelestialPastCore = new();
     private static readonly KathoolAdept KACore = new();
     private static readonly ScionofFlames SOFCore = new();
     private static readonly KingsEcho KECore = new();
@@ -16738,6 +16736,76 @@ public class ArmyFarmerJoeDoAll
         );
     }
 
+    // Celestial Past (official CelestialPast.cs, 7674-7681) split into synced Army steps.
+    // Well Guardian (Lv 50, 171k HP) is fought together. 7681 "Azalith Faced" is a confront quest:
+    // the temp item drops when the player DIES to Azalith, so the accounts go in together with skills
+    // off and just let her kill them. (Killing Azalith for The Divine Will is the Elysium Boss step.)
+    private bool RunStep4ACelestialPastStory(Func<bool> isEnabled)
+    {
+        const string map = "celestialpast";
+        const ClassType F = ClassType.Farm;
+
+        return RunCoordinatedStoryChain(
+            "STEP4A_CELESTIAL_PAST",
+            new[]
+            {
+                StoryHunt(7674, map, F, null,
+                    ("Blessed Deer", "Leaf of Visibility", 1),
+                    ("Blessed Bear", "Root of Clarity", 1),
+                    ("Blessed Centaur", "Spice of Direction", 1),
+                    ("Blessed Hydra", "Broth", 1)),
+                StoryHunt(7675, map, F, new[] { (7592, 1) }, ("Blessed Deer", "Beasts Cleared", 5)),
+                StoryHunt(7676, map, F, new[] { (7593, 1) }, ("Blessed Deer", "Beasts Defeated", 7)),
+                StoryHunt(7677, map, F, new[] { (7594, 1) },
+                    ("Blessed Deer", "Horn of Blessed Gold", 1),
+                    ("Blessed Centaur", "Tail of Blessed Centaur", 1),
+                    ("Blessed Hydra", "Blessed Green Water", 1),
+                    ("Blessed Bear", "Blessed Bear Claw", 1)),
+                StoryHunt(7678, map, ClassType.Boss, new[] { (7595, 1) }, ("Well Guardian", "Well Guardian Defeated", 1)),
+                StoryKill(7679, map, "Infernal Soldier"),
+                StoryKill(7680, map, "Infernal Soldier"),
+                // Boss composition: the next step (The Divine Will) fights Azalith with it, no class swap.
+                new CoordinatedStoryStep(7681, map, "Azalith", DoAzalithFaced, ClassType.Boss),
+            },
+            isEnabled
+        );
+    }
+
+    // Same loop as the official 7681 (stand in r11a and attack until Azalith kills you), but with the
+    // skill timer stopped: only auto-attacks, so nobody heals/taunts the others and everyone dies.
+    // The next step's SetClass restarts the skills. Bounded so a stuck attempt fails the objective
+    // (retried by the chain) instead of looping forever.
+    private void DoAzalithFaced(CoreBots core)
+    {
+        const int azalithFacedId = 56077;
+        core.EnsureAccept(7681);
+
+        DateTime deadline = DateTime.UtcNow.AddMinutes(3);
+        while (!Bot.ShouldExit && !Bot.TempInv.Contains(azalithFacedId) && DateTime.UtcNow < deadline)
+        {
+            if (!Bot.Map.Name.Equals("celestialpast", StringComparison.OrdinalIgnoreCase))
+                core.Join("celestialpast");
+            if (Bot.Player.Alive && Bot.Player.Cell != "r11a")
+                core.Jump("r11a", "Left");
+
+            if (Bot.Skills.TimerRunning)
+                Bot.Skills.Stop();
+            if (Bot.Player.Alive && !Bot.Player.InCombat)
+                Bot.Combat.Attack("Azalith");
+
+            Bot.Sleep(500);
+        }
+
+        if (!Bot.TempInv.Contains(azalithFacedId))
+        {
+            core.Logger("Azalith Faced: no temp item after 3 min, retrying the step.");
+            return;
+        }
+
+        core.JumpWait();
+        core.EnsureComplete(7681);
+    }
+
     private bool RunStep4AElysium()
     {
         CoreBots core = CoreBots.Instance;
@@ -16755,36 +16823,12 @@ public class ArmyFarmerJoeDoAll
 
         if (!Army.AllPlayersSatisfy("STEP4A_ELYSIUM_ALL_DONE", IsElysiumDone))
         {
+            if (!RunStep4ACelestialPastStory(() => !IsElysiumDone()))
+                return false;
+
             ApplySubgroupRoomSettings(4);
             try
             {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP4A_ELYSIUM_CELESTIAL_PAST",
-                        () => IsElysiumDone() || core.isCompletedBefore(7681, log: false),
-                        () =>
-                        {
-                            if (IsElysiumDone() || core.isCompletedBefore(7681, log: false))
-                                return;
-
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                            CelestialPastCore.CompleteCeletialPast();
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                        }
-                    )
-                )
-                    return false;
-
                 if (
                     !RunSubgroupCooperativeObjective(
                         0,
