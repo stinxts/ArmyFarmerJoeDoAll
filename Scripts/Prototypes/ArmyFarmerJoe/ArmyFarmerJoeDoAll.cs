@@ -48,7 +48,6 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Other/MergeShops/BocklinArmoryMerge.cs
 //cs_include Scripts/Story/SepulchureSaga/CoreSepulchure.cs
 //cs_include Scripts/Story/LordsofChaos/Core13LoC.cs
-//cs_include Scripts/Other/Classes/KingsEcho.cs
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -93,7 +92,9 @@ public class ArmyFarmerJoeDoAll
     private static readonly FortLumaForgeMerge SoFFortLumaMerge = new();
     private static readonly CarcossaCanteenMerge SoFCarcossaMerge = new();
     private static readonly ForgeMalenoMerge SoFMalenoMerge = new();
-    private static readonly KingsEcho KECore = new();
+    private static readonly BocklinTreasuryMerge KEBocklinTreasuryMerge = new();
+    private static readonly BocklinGroveMerge KEBocklinGroveMerge = new();
+    private static readonly BocklinArmoryMerge KEBocklinArmoryMerge = new();
     private static readonly BankAllItems BankAllCore = new();
     private static readonly ChaorrupterUnlocked ChaorrupterCore = new();
     private static readonly RemnantsofachampionMerge ROACCore = new();
@@ -17296,69 +17297,261 @@ public class ArmyFarmerJoeDoAll
         return !Bot.ShouldExit;
     }
 
-    // King's Echo (official KingsEcho.cs, Lv 80+, farmable by anyone). Long chain, so it is optional:
-    // after 2 failed attempts the account skips it instead of stopping the Army.
+    // King's Echo (official KingsEcho.cs: 10440 crown, 10442 sword, 10441 armor, Alden's Mace -> 10438 ->
+    // 10439 -> buy the class) split into synced Army steps (.agents/plans/ke-split.md). Mandatory (user,
+    // 2026-12-03). 13 LoC (Step 3A), ShadowfallRise (Smite forge) and the TerminaTemple/Cold Thunder story
+    // (AOR story, Step 3C) are done earlier. Bosses with the Boss composition, mobs with Farm; quest loops
+    // in a shared room (RunArmyQuestFarm), like SoF/KA.
     private bool RunStep4AKingsEcho()
     {
         CoreBots core = CoreBots.Instance;
-        bool HasKE() => core.CheckInventory("King's Echo", 1, toInv: false);
-        int keAttempts = 0;
-        bool keGaveUp = false;
-        bool KEDone() => HasKE() || keGaveUp || Bot.Player.Level < 80;
+        const string ke = "King's Echo";
+        const string crown = "King Alteon's Crown";
+        const string sword = "Royal Dragon Sword";
+        const string reforged = "Alteon's Reforged Armor";
+        const string mace = "Alden's Mace";
+        const string liberation = "Alden's Liberation Armor";
+        const string lynariaArmor = "Champion Lynaria Armor";
+        const string valenArmor = "Valen's Knightly Armor";
 
-        if (!Army.AllPlayersSatisfy("STEP4A_KE_ALL_DONE", KEDone))
+        bool HasKE() => core.CheckInventory(ke, 1, toInv: false);
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+        bool KEDone() => HasKE() || core.isCompletedBefore(10439, log: false);
+        bool Need(string item) => !KEDone() && !Has(item);
+        bool NeedLiberation() => Need(reforged) && !Has(liberation);
+        bool NeedLynariaArmor() => NeedLiberation() && !Has(lynariaArmor);
+        bool NeedValenArmor() => NeedLiberation() && !Has(valenArmor);
+        int N(bool need, int quant) => need ? quant : 0;
+
+        int GemShardsNeeded() => N(NeedLiberation(), 80) + N(NeedLynariaArmor(), 80);
+        int OrnamentsNeeded() => N(NeedLiberation(), 60) + N(NeedValenArmor(), 60);
+        int VoucherCount(string name) =>
+            (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
+                .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
+                .Where(i => string.Equals(i?.Name, name, StringComparison.OrdinalIgnoreCase))
+                .Sum(i => i.Quantity);
+        long GoldNeeded() =>
+            Math.Max(0, N(NeedLiberation(), 20) + N(NeedLynariaArmor(), 8) + N(NeedValenArmor(), 8)
+                    - VoucherCount("Gold Voucher 100k")) * 100_000L
+            + Math.Max(0, N(Need(reforged), 100) - VoucherCount("Gold Voucher 500k")) * 500_000L;
+
+        if (Army.AllPlayersSatisfy("STEP4A_KE_ALL_HAVE", HasKE))
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP4A_KINGS_ECHO",
-                        KEDone,
-                        () =>
-                        {
-                            if (KEDone())
-                                return;
-
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                            KECore.GetKE(rankup: false);
-
-                            if (!HasKE() && ++keAttempts >= 2)
-                            {
-                                core.Logger("King's Echo: still missing after 2 attempts; skipping it for now.");
-                                keGaveUp = true;
-                            }
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(
-                                targetPlayerName,
-                                "*",
-                                compositionType: ClassType.Boss,
-                                copyHelpedActions: true
-                            );
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Boss);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+            RankUpClassForArmy(ke);
+            return !Bot.ShouldExit;
         }
-        else if (!Army.SyncArmy("STEP4A_KINGS_ECHO_SKIP"))
+
+        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP4A_KE_{step}", done, work);
+        bool QuestFarm(string key, string map, Func<int> needed, string material, int questId, int legendId, Action round) =>
+            RunArmyQuestFarm($"STEP4A_KE_{key}", map, () => needed() > 0, material, needed(), questId, legendId, round);
+        // Quest item hunt (non-temp, like the official). Boss by default; cell/pad for KillMonster rooms.
+        bool Hunt(string key, Func<bool> enabled, int questId, string map, string monster, string item, int quant,
+            ClassType role = ClassType.Boss, string? cell = null, string? pad = null, Action<CoreBots>? before = null) =>
+            RunCoordinatedHuntStep($"STEP4A_KE_{key}", questId, map, monster, item, quant, isTemp: false, role: role,
+                cell: cell, pad: pad, beforeHunt: before, isEnabled: enabled);
+        bool TurnIn(string key, Func<bool> done, Action work) =>
+            RunCoordinatedTurnInStep($"STEP4A_KE_{key}", done, done, work);
+
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+        const ClassType B = ClassType.Boss;
+        (int, int)[] Items(params int[] ids) => ids.Select(id => (id, 1)).ToArray();
+
+        // ---- Level, reputations ----
+        if (!Solo("LEVEL_80", () => KEDone() || Bot.Player.Level >= 80, () =>
+            {
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
+                SetClass(ClassType.Farm);
+                Farm.Experience(80);
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
+            })
+            || !Solo("GOOD_REP", () => KEDone() || Farm.FactionRank("Good") >= 10, () =>
+            {
+                SetClass(ClassType.Farm);
+                Farm.GoodREP(10);
+            })
+            || !Solo("SWORDHAVEN_REP", () => KEDone() || Farm.FactionRank("Swordhaven") >= 10, () =>
+            {
+                SetClass(ClassType.Farm);
+                Farm.SwordhavenREP();
+            }))
+            return false;
+
+        // ---- Lynaria story (CoreLynaria.DoAll; its last quest makes King Alteon's Armor Fragment drop) ----
+        bool Lynaria(string zone, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"STEP4A_KE_LYNARIA_{zone}", steps, isEnabled: NeedLiberation);
+        const string grove = "bocklingrove", castle = "bocklincastle", sanctum = "bocklinsanctum";
+        if (!(Lynaria("GROVE",
+                StoryHunt(10230, grove, F, Items(14429), ("Wolf", "Playfight with Wolves", 12)),
+                StoryQuestHunt(10231, grove, "Spider"),
+                StoryQuestHunt(10232, grove, "Sp-Eye"),
+                StoryMapItems(10233, grove, 14430, 14431),
+                StoryQuestHunt(10234, grove, "Garde Grif"),
+                StoryQuestHunt(10235, grove, "Undead Garde"),
+                StoryQuestHunt(10236, grove, "Garde Wraith"),
+                StoryMapItemSet(10237, grove, (14432, 1), (14433, 5)),
+                StoryHunt(10238, grove, F, null, ("Garde Wraith", "Wraith's Loyalty", 9), ("Undead Garde", "Undead Vaughn", 6)),
+                StoryQuestHunt(10239, grove, "Elder Necromancer", B))
+            && Lynaria("CASTLE",
+                StoryHunt(10243, castle, F, Items(14446), ("Undead Garde", "Undead Sigils", 9)),
+                StoryQuestHunt(10244, castle, "Garde Wraith"),
+                StoryMapItems(10245, castle, 14451, 14447),
+                StoryHunt(10246, castle, F, null, ("Undead Garde", "Undead Marrow", 6), ("Garde Wraith", "Wraith Cleared", 9)),
+                StoryQuestHunt(10247, castle, "Warped Revenant"),
+                StoryHunt(10248, castle, F, Items(14448), ("Forsaken Necromancer", "Necromancer's Broken Soul", 1)),
+                StoryMapItem(10249, castle, 14449, 6),
+                StoryHunt(10250, castle, F, Items(14450), ("Faceless Ritualist", "White Hood", 12)),
+                StoryHunt(10251, castle, F, null, ("Warped Revenant", "Warped Condensation", 9), ("Faceless Ritualist", "Duke's Crest", 6)),
+                StoryQuestHunt(10252, castle, "Headless Knight", B))
+            && Lynaria("SANCTUM",
+                StoryQuestHunt(10256, sanctum, "Warped Revenant"),
+                StoryQuestHunt(10257, sanctum, "Faceless Ritualist"),
+                StoryMapItem(10258, sanctum, 14478, 6),
+                StoryHunt(10259, sanctum, F, null, ("Faceless Ritualist", "Ritualist's Gold Rose", 6), ("Warped Revenant", "Revenant Appeased", 9)),
+                StoryHunt(10260, sanctum, S, Items(14479), ("Tarnished Scion", "Scion's Crest", 1)),
+                StoryHunt(10261, sanctum, F, Items(14480), ("Ghostly Servant", "Ghost Appeased", 15)),
+                StoryQuestHunt(10262, sanctum, "Headless Rider"),
+                StoryMapItems(10263, sanctum, 14481, 14482),
+                StoryHunt(10264, sanctum, S, null, ("Ghostly Servant", "Servant's Herb", 12), ("Headless Rider", "Rider's Fleur", 6)),
+                StoryQuestHunt(10265, sanctum, "Thronekeeper", B))))
+            return false;
+
+        // ---- Alden's Liberation Armor materials ----
+        bool ok =
+            // Enthralling Gem Shard (10240/10242, 1-3 / 2-6): Liberation 80 + Champion Lynaria Armor 80.
+            QuestFarm("ENTHRALLING_GEM_SHARD", grove, GemShardsNeeded, "Enthralling Gem Shard", 10240, 10242, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster(grove, "Undead Garde", "Undead's Flag", 9, log: false);
+                core.HuntMonster(grove, "Garde Wraith", "Wraith's Scream", 6, log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster(grove, "Elder Necromancer", "Necromancer's Coin", log: false);
+            })
+            // Bocklin Ornament (10253/10255, 1-4 / 2-8): Liberation 60 + Valen's Knightly Armor 60.
+            && QuestFarm("BOCKLIN_ORNAMENT", castle, OrnamentsNeeded, "Bocklin Ornament", 10253, 10255, () =>
+            {
+                SetClass(ClassType.Farm);
+                core.HuntMonster(castle, "Warped Revenant", "Twisted Arms", 50, log: false);
+                core.HuntMonster(castle, "Faceless Ritualist", "Wreath of Aster", 25, log: false);
+                SetClass(ClassType.Boss);
+                core.HuntMonster(castle, "Headless Knight", "Golden Anjou", log: false);
+            })
+            // Thronekeeper's Rune (10266/10267, 1 / 2).
+            && QuestFarm("THRONEKEEPERS_RUNE", sanctum, () => N(NeedLiberation(), 100), "Thronekeeper's Rune", 10266, 10267, () =>
+            {
+                SetClass(ClassType.Boss);
+                core.HuntMonster(sanctum, "Thronekeeper", "Black Armorial Fleur", log: false);
+            })
+            && Hunt("KING_ALTEON_FRAGMENT", NeedLiberation, 0, "alteonfight", "King Alteon", "King Alteon's Armor Fragment", 20)
+            && Hunt("VICTORIOUS_GOLDEN_SCALE", NeedLynariaArmor, 0, "darkplane", "Victorious", "Victorious' Golden Scale", 1)
+            && Hunt("DETHRIX_MONSTER_BLOOD", NeedValenArmor, 0, "ebondungeon", "Dethrix", "Monster Blood", 1);
+        if (!ok)
+            return false;
+
+        // ---- 10440 Purify The Crown (Queen of Monsters needs 8361 updated, as the official) ----
+        Func<bool> needCrown = () => Need(crown);
+        ok = Hunt("CALCIFIED_TEAR", needCrown, 10440, "transformation", "Queen of Monsters", "Calcified Tear", 60,
+                before: c => { if (!c.isCompletedBefore(8361, log: false)) Bot.Quests.UpdateQuest(8361); })
+            && Hunt("WHISPERS_OF_CHAOS", needCrown, 10440, "dreadhaven", "Slugwrath", "Whispers of Chaos", 40)
+            && Hunt("TRACE_OF_CHAOS", needCrown, 10440, "ultradrakath", "Champion of Chaos", "Trace of Chaos", 13)
+            && TurnIn("10440_TURNIN", () => !Need(crown), () =>
+            {
+                UnbankIfOwned("Calcified Tear", "Whispers of Chaos", "Trace of Chaos");
+                core.AddDrop(crown);
+                core.EnsureAccept(10440);
+                core.EnsureComplete(10440);
+                Bot.Wait.ForPickup(crown);
+            });
+        if (!ok)
+            return false;
+
+        // ---- 10442 The Path of the King (accepted from /portal, as the official) ----
+        Func<bool> needSword = () => Need(sword);
+        Action<CoreBots> acceptSword = c =>
+        {
+            if (Bot.Quests.IsInProgress(10442))
+                return;
+            c.Join("portal");
+            c.EnsureAccept(10442);
+        };
+        ok = Hunt("ENDURED_AGAINST_CHAOS", needSword, 0, "chaoswar", "*", "Endured Against Chaos", 113, F, "r9", "Left", acceptSword)
+            && Hunt("ENDURED_FALLEN_FRIEND", needSword, 0, "falcontower", "Sepulchure", "Endured Against a Fallen Friend", 100, before: acceptSword)
+            && Hunt("ENDURED_GREAT_DRAGON", needSword, 0, "naoisegrave", "Volgritian", "Endured Against the Great Dragon", 70, before: acceptSword)
+            // Members fight Graveclaw in /shattersword, others Destructive Defiler in /infernalarena (1-player):
+            // one step per map so every account takes the same map-cap barrier.
+            && Hunt("ENDURED_DEFILER_MEMBER", () => needSword() && core.IsMember, 0, "shattersword", "Graveclaw the Defiler",
+                "Endured Against the Defiler", 100, before: acceptSword)
+            && Hunt("ENDURED_DEFILER_FREE", () => needSword() && !core.IsMember, 0, "infernalarena", "Destructive Defiler",
+                "Endured Against the Defiler", 100, before: acceptSword)
+            && Hunt("ENDURED_MONSTER_KING", needSword, 0, "ebondungeon", "Dethrix", "Endured Against the Monster King", 90, before: acceptSword)
+            && TurnIn("10442_TURNIN", () => !Need(sword), () =>
+            {
+                UnbankIfOwned("Endured Against Chaos", "Endured Against a Fallen Friend", "Endured Against the Great Dragon",
+                    "Endured Against the Defiler", "Endured Against the Monster King");
+                core.AddDrop(sword);
+                acceptSword(core);
+                core.EnsureComplete(10442);
+                Bot.Wait.ForPickup(sword);
+            });
+        if (!ok)
+            return false;
+
+        // ---- Gold (Farm.Gold, user 2026-12-01): 100 GV500k for 10441 + GV100k for the Bocklin merges ----
+        if (!RunCoordinatedGoldStep("STEP4A_KE_GOLD", (int)Math.Min(int.MaxValue, GoldNeeded()), () => GoldNeeded() == 0))
+            return false;
+
+        // ---- Merges: Champion Lynaria Armor, Valen's Knightly Armor -> Alden's Liberation Armor ----
+        if (!Solo("MERGES", () => !NeedLiberation(), () =>
+            {
+                if (NeedLynariaArmor())
+                    KEBocklinGroveMerge.BuyAllMerge(lynariaArmor);
+                if (NeedValenArmor())
+                    KEBocklinArmoryMerge.BuyAllMerge(valenArmor);
+                KEBocklinTreasuryMerge.BuyAllMerge(liberation);
+            }))
+            return false;
+
+        // ---- 10441 The King's Armor (accept needs Alden's Liberation Armor) ----
+        Func<bool> needArmor = () => Need(reforged);
+        Action<CoreBots> acceptArmor = c =>
+        {
+            c.Unbank(liberation);
+            c.EnsureAccept(10441);
+        };
+        ok = Hunt("DWARVEN_GOLD", needArmor, 0, "thelimacity", "*", "Dwarven Gold", 30, F, "r5", "Center", acceptArmor)
+            && Hunt("SKYE_GOLD", needArmor, 0, "liatarahill", "*", "Skye Gold", 50, F, "r9", "Left", acceptArmor)
+            && Hunt("ATLAS_GOLD", needArmor, 0, "atlaskingdom", "*", "Atlas Gold", 75, F, "r2", "Left", acceptArmor)
+            && Hunt("CAMLAN_GOLD", needArmor, 0, "camlan", "*", "Camlan Gold", 120, S, "r9", "Left", acceptArmor)
+            && TurnIn("10441_TURNIN", () => !Need(reforged), () =>
+            {
+                UnbankIfOwned(liberation, "Dwarven Gold", "Skye Gold", "Atlas Gold", "Camlan Gold");
+                Farm.Voucher("Gold Voucher 500k", 100);
+                core.AddDrop(reforged);
+                core.EnsureAccept(10441);
+                core.EnsureComplete(10441);
+                Bot.Wait.ForPickup(reforged);
+            })
+            && Solo("ALDENS_MACE", () => !Need(mace), () => core.BuyItem("castle", 2631, 96387));
+        if (!ok)
+            return false;
+
+        // ---- 10438 Familial Blessing, 10439 Echo of the King, buy the class ----
+        if (!TurnIn("FINAL", HasKE, () =>
+            {
+                if (!core.isCompletedBefore(10439, log: false))
+                {
+                    UnbankIfOwned(crown, sword, reforged, mace);
+                    core.EnsureAccept(10438);
+                    core.GetMapItem(15048, 1, "terminatemple");
+                    core.EnsureComplete(10438);
+                    core.ChainComplete(10439);
+                }
+                core.BuyItem("TerminaTemple", 2630, 95742);
+            }))
             return false;
 
         if (HasKE())
-            RankUpClassForArmy("King's Echo");
+            RankUpClassForArmy(ke);
 
         return !Bot.ShouldExit;
     }
