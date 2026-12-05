@@ -15004,7 +15004,7 @@ public class ArmyFarmerJoeDoAll
     #endregion Step 3B: Yami no Ronin chain (coordinated)
     #endregion Step 3B: Level 80 Progression
 
-    #region Step 3C: Level 90 Progression (Verus DoomKnight & Forge Capes)
+    #region Step 3C: Level 90 Progression (AOR story, VDK, Forge Capes, SoF, Liberta Aeterna & KA)
     /// <summary>
     /// Step 3C: Level 90 Progression.
     /// - Level 90 + Enhance + Best Boost Gear
@@ -15623,7 +15623,7 @@ public class ArmyFarmerJoeDoAll
         }
         catch { }
     }
-    #endregion
+    #endregion Step 3C: Verus DoomKnight chain (coordinated)
 
     #region Step 3C: Age of Ruin story (coordinated)
     // CoreAOR.DoAll (+ its SoW.ManaCradle prerequisite) as synced Army steps, quest by quest, transcribed from the
@@ -16236,6 +16236,7 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 3C: Age of Ruin story
 
+    #region Step 3C: Forge Capes
     private bool RunStep3CForgeCapes()
     {
         CoreBots core = CoreBots.Instance;
@@ -16330,6 +16331,7 @@ public class ArmyFarmerJoeDoAll
         _lastSmartEnhancedClass = null;
         return !Bot.ShouldExit;
     }
+    #endregion Step 3C: Forge Capes
 
     // A repeatable farm quest (Legend version for members when it exists) turned in until `quant` of its
     // reward is held. Shared room from the map cap; every account runs the same official loop at its own
@@ -16360,6 +16362,7 @@ public class ArmyFarmerJoeDoAll
             targetMap: map);
     }
 
+    #region Step 3C: Scion of Flames (coordinated)
     // Scion of Flames (official ScionofFlames.cs, quest 10716) split into synced Army steps
     // (.agents/plans/sof-split.md). AOR story and Flame Sigil (Bracket 55) are done earlier. Merge route A
     // (the official one): each material is one objective in a shared room where every account runs the
@@ -16546,7 +16549,9 @@ public class ArmyFarmerJoeDoAll
 
         return RankUpClassTogether("STEP3C_SOF_RANK_10", sof);
     }
+    #endregion Step 3C: Scion of Flames (coordinated)
 
+    #region Step 3C: Liberta Aeterna
     private bool RunStep3CLibertaAeterna()
     {
         CoreBots core = CoreBots.Instance;
@@ -16570,7 +16575,9 @@ public class ArmyFarmerJoeDoAll
             prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Boss)
         );
     }
+    #endregion Step 3C: Liberta Aeterna
 
+    #region Step 3C: Kathool Adept (coordinated)
     // Kathool Adept (official KathoolAdept.cs: Bottom Feeder 10918 / Top of the Food Chain 10919 -> Call of
     // Kathool 10920) split into synced Army steps (.agents/plans/ka-split.md). AOR story (SeaVoice) is done
     // earlier. The 8 Bottom Feeder armors come from 7 AOR zone merges; their materials are farmed first as
@@ -16812,9 +16819,10 @@ public class ArmyFarmerJoeDoAll
 
         return RankUpClassTogether("STEP3C_KA_RANK_10", ka);
     }
+    #endregion Step 3C: Kathool Adept (coordinated)
     #endregion Step 3C: Level 90 Progression
 
-    #region Step 4A: Level 100 Endgame Progression (VHL, AI, Valiance, Ravenous, Infernal ArchFiend, Hollowborn Reaper's Scythe & Awescended)
+    #region Step 4A: Level 100 Endgame Progression (VHL, AI, Forge Weapons & Gear, Awescended, Elysium & KE)
     /// <summary>
     /// Step 4A: Level 100 Endgame Progression (no weekly Ultra Bosses).
     /// - Level 100 + Enhance + Best Boost Gear
@@ -17474,6 +17482,7 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 4A: Arcana Invoker (coordinated)
 
+    #region Step 4A: Forge Weapons & Gear (Valiance, Ravenous, Infernal ArchFiend, Hollowborn Reaper's Scythe)
     private bool RunStep4AValiance()
     {
         CoreBots core = CoreBots.Instance;
@@ -17649,6 +17658,7 @@ public class ArmyFarmerJoeDoAll
             prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Solo)
         );
     }
+    #endregion Step 4A: Forge Weapons & Gear
 
     #region Step 4A: Awescended (coordinated)
     // Awe-scention (official Awescended.cs, 8035-8042 + /museum shop) split per component
@@ -18062,6 +18072,7 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 4A: Awescended (coordinated)
 
+    #region Step 4A: Celestial Past & Elysium (coordinated)
     // Celestial Past (official CelestialPast.cs, 7674-7681) split into synced Army steps.
     // Well Guardian (Lv 50, 171k HP) is fought together. 7681 "Azalith Faced" is a confront quest:
     // the temp item drops when the player DIES to Azalith, so the accounts go in together with skills
@@ -18225,7 +18236,9 @@ public class ArmyFarmerJoeDoAll
 
         return !Bot.ShouldExit;
     }
+    #endregion Step 4A: Celestial Past & Elysium (coordinated)
 
+    #region Step 4A: King's Echo (coordinated)
     // King's Echo (official KingsEcho.cs: 10440 crown, 10442 sword, 10441 armor, Alden's Mace -> 10438 ->
     // 10439 -> buy the class) split into synced Army steps (.agents/plans/ke-split.md). Mandatory (user,
     // 2026-12-03). 13 LoC (Step 3A), ShadowfallRise (Smite forge) and the TerminaTemple/Cold Thunder story
@@ -18473,6 +18486,7 @@ public class ArmyFarmerJoeDoAll
 
         return RankUpClassTogether("STEP4A_KE_RANK_10", ke);
     }
+    #endregion Step 4A: King's Echo (coordinated)
     #endregion Step 4A: Level 100 Endgame Progression
 
     #region SetClass (Party Role Composition & CBO Resolution)

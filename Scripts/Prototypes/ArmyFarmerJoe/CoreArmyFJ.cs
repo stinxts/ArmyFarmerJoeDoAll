@@ -181,7 +181,6 @@ public class CoreArmyFJ
         return false;
     }
 
-
     public bool StartArmySync(
         string syncFileName,
         int playerCount,
@@ -3881,7 +3880,6 @@ public class CoreArmyFJ
 
         return false;
     }
-
 
     // Same as HasArmySignal but over lines already read (avoids re-reading the sync file per player).
     private bool HasArmySignalIn(string[] lines, string signal, int senderPlayerNumber)
