@@ -21523,6 +21523,9 @@ public class ArmyFarmerJoeDoAll
                 continue;
             }
 
+            if (!Bot.Inventory.IsEquipped(target.ID) && EnhanceUnenhancedGearBeforeEquip(target))
+                needEnhance = true;
+
             if (!Bot.Inventory.IsEquipped(target.ID))
             {
                 core.Logger($"BoostGear: equipping '{target.Name}' ({target.Category}, Meta='{target.Meta}').");
@@ -21557,6 +21560,34 @@ public class ArmyFarmerJoeDoAll
             if (!string.IsNullOrWhiteSpace(currentClass))
                 Army.EnsureSkillRotationActive();
         }
+    }
+
+    // AQW refuses to equip a weapon/cape/helm that was never enhanced (Lv 0, e.g. a freshly bought
+    // Cape of Awe), so give it a basic enhancement first. Returns true when it enhanced something,
+    // so the caller can run the full enhancement pass (specials) once the item is worn.
+    private bool EnhanceUnenhancedGearBeforeEquip(InventoryItem target)
+    {
+        InventoryItem? owned = Bot.Inventory!.Items.FirstOrDefault(x => x != null && x.ID == target.ID);
+        bool enhanceableSlot =
+            owned != null
+            && (MatchesBoostSlot(owned, "Weapon") || MatchesBoostSlot(owned, "Cape") || MatchesBoostSlot(owned, "Helm"));
+        if (owned == null || !enhanceableSlot || owned.EnhancementLevel > 0)
+            return false;
+
+        CoreBots.Instance.Logger($"BoostGear: '{owned.Name}' ({owned.ID}) is not enhanced; enhancing before equip.");
+        Adv.EnhanceItem(
+            owned.Name,
+            EnhancementType.Lucky,
+            CapeSpecial.None,
+            HelmSpecial.None,
+            WeaponSpecial.None,
+            logging: false,
+            bypassDisableAutoEnhance: true
+        );
+        return Bot.Wait.ForTrue(
+            () => Bot.Inventory.Items.FirstOrDefault(x => x != null && x.ID == target.ID)?.EnhancementLevel > 0,
+            20
+        );
     }
 
     private bool SyncBoostGearForArmy(string objectiveName)
