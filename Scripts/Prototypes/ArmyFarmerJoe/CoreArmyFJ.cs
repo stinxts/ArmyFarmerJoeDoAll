@@ -461,7 +461,10 @@ public class CoreArmyFJ
                 // live, ask playerOne to re-create it; then wait for the next RESET.
                 if (!HasArmyStop(lines, sessionId))
                 {
-                    Core.Logger("Army is already running without this account; asking playerOne to restart the session.", "CoreArmyFJ");
+                    Core.Logger(
+                        "Army is already running without this account; asking playerOne to restart the session.",
+                        "CoreArmyFJ"
+                    );
                     AppendArmyRecord(new[] { "REJOIN", ArmyProtocolVersion, sessionId, armyUsername });
                 }
 
@@ -545,7 +548,11 @@ public class CoreArmyFJ
             return;
 
         string[] lines = ReadArmyLines();
-        if (FindLatestArmyReset(lines) != armySessionId || HasArmyStop(lines, armySessionId) || FindArmyFailure(lines) != null)
+        if (
+            FindLatestArmyReset(lines) != armySessionId
+            || HasArmyStop(lines, armySessionId)
+            || FindArmyFailure(lines) != null
+        )
             return;
 
         string safeReason = new string(
@@ -569,7 +576,10 @@ public class CoreArmyFJ
         {
             try
             {
-                File.WriteAllText(path, DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                File.WriteAllText(
+                    path,
+                    DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                );
             }
             catch { }
         }
@@ -608,7 +618,14 @@ public class CoreArmyFJ
             string path = HeartbeatPath(username);
             if (!File.Exists(path))
                 return null;
-            if (!long.TryParse(File.ReadAllText(path).Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long ticks))
+            if (
+                !long.TryParse(
+                    File.ReadAllText(path).Trim(),
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out long ticks
+                )
+            )
                 return null;
             return (DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc)).TotalSeconds;
         }
@@ -805,7 +822,10 @@ public class CoreArmyFJ
         List<int> prePending = new();
         for (int playerNumber = 1; playerNumber <= armyPlayers.Length; playerNumber++)
         {
-            if (!HasArmySignalIn(prepLines, doneSignal, playerNumber) && !HasArmySignalIn(prepLines, failSignal, playerNumber))
+            if (
+                !HasArmySignalIn(prepLines, doneSignal, playerNumber)
+                && !HasArmySignalIn(prepLines, failSignal, playerNumber)
+            )
                 prePending.Add(playerNumber);
         }
 
@@ -1242,7 +1262,14 @@ public class CoreArmyFJ
     {
         using CancellationTokenSource stallGuardCts = new();
         Thread stallGuard = new(() =>
-            WatchWorkForStalls(objectiveName, targetMap, stallGuardCts.Token, workDoneProbe, workProgressProbe, droughtSignals))
+            WatchWorkForStalls(
+                objectiveName,
+                targetMap,
+                stallGuardCts.Token,
+                workDoneProbe,
+                workProgressProbe,
+                droughtSignals
+            ))
         {
             IsBackground = true,
             Name = $"ArmyStallGuard-{objectiveName}",
@@ -1340,7 +1367,11 @@ public class CoreArmyFJ
             if (workDoneProbe != null && ReadDoneProbe(workDoneProbe))
             {
                 doneWhileWorkingSince ??= DateTime.UtcNow;
-                if (DateTime.UtcNow - doneWhileWorkingSince.Value >= TimeSpan.FromSeconds(Math.Max(30, DoneWhileWorkingSeconds)))
+                if (
+                    DateTime.UtcNow - doneWhileWorkingSince.Value >= TimeSpan.FromSeconds(
+                        Math.Max(30, DoneWhileWorkingSeconds)
+                    )
+                )
                 {
                     if (token.IsCancellationRequested || Bot.ShouldExit)
                         return;
@@ -1428,13 +1459,20 @@ public class CoreArmyFJ
 
                 // Proven peer: a teammate that gained items in this objective and finished it. A teammate
                 // done before the start never farmed, so it says nothing about drops.
-                if (!provenPeerDone && DateTime.UtcNow - lastDroughtPeerRead >= TimeSpan.FromSeconds(ItemDroughtPeerReadSeconds))
+                if (
+                    !provenPeerDone
+                    && DateTime.UtcNow - lastDroughtPeerRead >= TimeSpan.FromSeconds(ItemDroughtPeerReadSeconds)
+                )
                 {
                     lastDroughtPeerRead = DateTime.UtcNow;
                     try
                     {
                         string[] lines = ReadArmyLines();
-                        for (int playerNumber = 1; playerNumber <= armyPlayers.Length && !provenPeerDone; playerNumber++)
+                        for (
+                            int playerNumber = 1;
+                            playerNumber <= armyPlayers.Length && !provenPeerDone;
+                            playerNumber++
+                        )
                         {
                             provenPeerDone = playerNumber != armyPlayerIndex + 1
                                 && HasArmySignalIn(lines, droughtSignals.ItemsSignal, playerNumber)
@@ -1454,7 +1492,9 @@ public class CoreArmyFJ
             // kill (HP kept moving, so no nudge ever fired) while P2-P7 had killed it in 4-16 min.
             bool hardProgressRecent =
                 objectiveProgressRecent
-                && DateTime.UtcNow - lastHardProgress < TimeSpan.FromMinutes(Math.Max(WorkStallMinutes, MaxFightWithoutRewardMinutes));
+                && DateTime.UtcNow - lastHardProgress < TimeSpan.FromMinutes(
+                    Math.Max(WorkStallMinutes, MaxFightWithoutRewardMinutes)
+                );
             bool progressed = signature != lastSignature && hardProgressRecent;
             if (signature != lastSignature)
                 lastSignature = signature;
@@ -1463,7 +1503,11 @@ public class CoreArmyFJ
                 lastProgress = DateTime.UtcNow;
                 // A recovery's own map change / relog changes the signature (cell monsters, inventory
                 // reload); only a change outside that window is real progress and ends the escalation.
-                if (DateTime.UtcNow - lastStallRecoveryAt >= TimeSpan.FromSeconds(Math.Max(5, StallRecoveryGraceSeconds)))
+                if (
+                    DateTime.UtcNow - lastStallRecoveryAt >= TimeSpan.FromSeconds(
+                        Math.Max(5, StallRecoveryGraceSeconds)
+                    )
+                )
                 {
                     nudges = 0;
                     stallRelogDone = false;
@@ -1481,7 +1525,9 @@ public class CoreArmyFJ
             {
                 if (progressed || strandedSince == null)
                     strandedSince = DateTime.UtcNow;
-                else if (DateTime.UtcNow - strandedSince.Value >= TimeSpan.FromSeconds(Math.Max(15, OffMapRecoverySeconds)))
+                else if (
+                    DateTime.UtcNow - strandedSince.Value >= TimeSpan.FromSeconds(Math.Max(15, OffMapRecoverySeconds))
+                )
                 {
                     if (token.IsCancellationRequested || Bot.ShouldExit)
                         return;
@@ -1550,7 +1596,10 @@ public class CoreArmyFJ
                     int plannedRoom = PlannedRoomBeforeOverflow?.Invoke() ?? 0;
                     Core.Logger(
                         $"Army objective {objectiveName}: alone in overflow room {GetCurrentRoomNumber()} of '/{objectiveMap}' for {lonelyWaitSeconds}s; "
-                            + $"retrying planned room {plannedRoom} ({lonelyOverflowRetries}/{Math.Max(1, LonelyOverflowMaxRetries)}).",
+                            + $"retrying planned room {plannedRoom} ({lonelyOverflowRetries}/{Math.Max(
+                                1,
+                                LonelyOverflowMaxRetries
+                            )}).",
                         "StallGuard"
                     );
                     TryStallRecovery(
@@ -1800,7 +1849,8 @@ public class CoreArmyFJ
         try
         {
             StringBuilder sb = new(ReadHardProgressSignature());
-            foreach (var monster in Bot.Monsters.CurrentMonsters ?? Enumerable.Empty<Skua.Core.Models.Monsters.Monster>())
+            foreach (var monster in Bot.Monsters.CurrentMonsters
+                ?? Enumerable.Empty<Skua.Core.Models.Monsters.Monster>())
                 sb.Append(monster.MapID).Append(':').Append(monster.HP).Append(',');
             return sb.ToString();
         }
@@ -1866,7 +1916,9 @@ public class CoreArmyFJ
         try
         {
             StringBuilder sb = new();
-            sb.Append(Bot.Player.Level).Append('|').Append(Bot.Player.XP).Append('|').Append(Bot.Player.Gold).Append('|');
+            sb.Append(Bot.Player.Level).Append('|').Append(Bot.Player.XP).Append('|').Append(Bot.Player.Gold).Append(
+                '|'
+            );
             sb.Append(Bot.Inventory.Items?.Sum(i => (long)i.Quantity) ?? 0).Append('|');
             sb.Append(Bot.Inventory.Items?.Count ?? 0).Append('|');
             sb.Append(Bot.TempInv.Items?.Sum(i => (long)i.Quantity) ?? 0).Append('|');
@@ -2016,7 +2068,12 @@ public class CoreArmyFJ
         // (e.g. an overflow room) is only reached by joining that exact room.
         int dashIndex = joinTarget.IndexOf('-');
         int expectedRoom = dashIndex >= 0
-            && int.TryParse(joinTarget.Substring(dashIndex + 1), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int parsedRoom)
+            && int.TryParse(
+                joinTarget.Substring(dashIndex + 1),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out int parsedRoom
+            )
             ? parsedRoom
             : 0;
 
@@ -2091,7 +2148,12 @@ public class CoreArmyFJ
 
             int dash = areaName.LastIndexOf('-');
             return dash >= 0
-                && int.TryParse(areaName.Substring(dash + 1).Trim().Trim('"'), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int room)
+                && int.TryParse(
+                    areaName.Substring(dash + 1).Trim().Trim('"'),
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out int room
+                )
                 ? room
                 : 0;
         }
@@ -2148,7 +2210,10 @@ public class CoreArmyFJ
 
         loggedHelperSleepMode = false;
         Core.Logger(
-            $"Army objective {objectiveName}: retrying unreachable teammate(s) {string.Join(", ", expired.Select(t => $"'{t}'"))}.",
+            $"Army objective {objectiveName}: retrying unreachable teammate(s) {string.Join(
+                ", ",
+                expired.Select(t => $"'{t}'")
+            )}.",
             "CoreArmyFJ"
         );
     }
@@ -2411,8 +2476,13 @@ public class CoreArmyFJ
     {
         get
         {
-            string user = new string((Core.Username() ?? "unknown").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
-            return Path.Combine(ClientFileSources.SkuaOptionsDIR, $"ArmyRealQuestSlots.{(user.Length > 0 ? user : "unknown")}.txt");
+            string user = new string(
+                (Core.Username() ?? "unknown").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray()
+            );
+            return Path.Combine(
+                ClientFileSources.SkuaOptionsDIR,
+                $"ArmyRealQuestSlots.{(user.Length > 0 ? user : "unknown")}.txt"
+            );
         }
     }
 
@@ -2466,8 +2536,18 @@ public class CoreArmyFJ
                 }
 
                 if (
-                    int.TryParse(parts[0].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int slot)
-                    && int.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int value)
+                    int.TryParse(
+                        parts[0].Trim(),
+                        System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out int slot
+                    )
+                    && int.TryParse(
+                        parts[1].Trim(),
+                        System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out int value
+                    )
                     && slot > 0
                     && value >= 0
                 )
@@ -2766,7 +2846,8 @@ public class CoreArmyFJ
         }
     }
 
-    /// <summary>Sends the fake Lv 100 when <paramref name="mapName"/> (default: the loaded map) is an XP/CP grind map.</summary>
+    /// <summary>Sends the fake Lv 100 when <paramref name="mapName"/> (default: the loaded map) is an XP/CP grind
+    /// map.</summary>
     public void EnsureFakeLevelBypass(string? mapName = null)
     {
         try
@@ -2874,7 +2955,12 @@ public class CoreArmyFJ
     #region Helper follow & combat
     // The teammate's cell needs a higher level than this account has: stop helping that teammate
     // (sleep mode) and log it once.
-    private void MarkHelperTargetBelowLevel(string normalizedTarget, string? currentMap, string targetCell, int requiredLevel)
+    private void MarkHelperTargetBelowLevel(
+        string normalizedTarget,
+        string? currentMap,
+        string targetCell,
+        int requiredLevel
+    )
     {
         if (unreachableHelperTargets.Add(normalizedTarget))
         {
@@ -2972,7 +3058,9 @@ public class CoreArmyFJ
         // /whitemap and then put the helper in sleep mode, so a helper that found the monsters
         // dead ended parked in /whitemap instead of staying with the teammate (user report,
         // 2026-12-02). A helper never leaves the teammate's room for this: it stays and retries.
-        int jumpFails = failedSameMapJumpCounts.TryGetValue(normalizedTarget, out int prevJumpFails) ? prevJumpFails + 1 : 1;
+        int jumpFails = failedSameMapJumpCounts.TryGetValue(normalizedTarget, out int prevJumpFails)
+            ? prevJumpFails + 1
+            : 1;
         failedSameMapJumpCounts[normalizedTarget] = jumpFails;
 
         // Only a cell that keeps refusing the jump while the teammate stays in it can be a gated
@@ -3039,7 +3127,10 @@ public class CoreArmyFJ
             LeaveCombatBeforeMapChange();
             Bot.Player.Goto(normalizedTarget);
             Bot.Wait.ForTrue(
-                () => (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget)) || HelpTargetFinished() || Bot.ShouldExit,
+                () =>
+                    (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget))
+                    || HelpTargetFinished()
+                    || Bot.ShouldExit,
                 20
             );
         }
@@ -3225,7 +3316,10 @@ public class CoreArmyFJ
                 {
                     Bot.Player.Goto(normalizedTarget);
                     Bot.Wait.ForTrue(
-                        () => (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget)) || HelpTargetFinished() || RoomFullSince(fullBefore),
+                        () =>
+                            (Bot.Map.Loaded && Bot.Map.PlayerExists(normalizedTarget))
+                            || HelpTargetFinished()
+                            || RoomFullSince(fullBefore),
                         20
                     );
                 });
@@ -3239,7 +3333,8 @@ public class CoreArmyFJ
                 return;
             if (
                 targetOverflowRoom <= 0
-                && (!Bot.Map.PlayerExists(normalizedTarget) || string.Equals(Bot.Map?.Name, "whitemap", StringComparison.OrdinalIgnoreCase))
+                && (!Bot.Map.PlayerExists(normalizedTarget)
+                    || string.Equals(Bot.Map?.Name, "whitemap", StringComparison.OrdinalIgnoreCase))
                 && !string.IsNullOrEmpty(targetMap)
                 && !IsSoloOnlyMap(targetMap)
             )
@@ -3451,7 +3546,11 @@ public class CoreArmyFJ
     private DateTime? helperIdleInCellSince;
     private string helperIdleLoggedFor = string.Empty;
 
-    private void LogHelperIdleInCell(string target, string monsterFilter, List<Skua.Core.Models.Monsters.Monster> aliveInCell)
+    private void LogHelperIdleInCell(
+        string target,
+        string monsterFilter,
+        List<Skua.Core.Models.Monsters.Monster> aliveInCell
+    )
     {
         helperIdleInCellSince ??= DateTime.UtcNow;
         if (DateTime.UtcNow - helperIdleInCellSince.Value < TimeSpan.FromSeconds(45))
@@ -3555,9 +3654,15 @@ public class CoreArmyFJ
         if (logKey != loggedSupportDedupe)
         {
             loggedSupportDedupe = logKey;
-            string holders = string.Join(", ", worn.Where(kv => string.Equals(kv.Value, wanted, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key));
+            string holders = string.Join(
+                ", ",
+                worn.Where(kv => string.Equals(kv.Value, wanted, StringComparison.OrdinalIgnoreCase)).Select(
+                    kv => kv.Key
+                )
+            );
             Core.Logger(
-                $"Support '{wanted}' is already worn in /{DescribeCurrentRoom()} by {holders}; helper uses '{pick ?? "(none)"}' instead.",
+                $"Support '{wanted}' is already worn in /{DescribeCurrentRoom()} by {holders}; helper uses '{pick
+                    ?? "(none)"}' instead.",
                 "CoreArmyFJ"
             );
         }
@@ -3572,7 +3677,10 @@ public class CoreArmyFJ
             if (!string.Equals(entry.Value, className, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            int playerNumber = Array.FindIndex(armyPlayers, p => string.Equals(p, entry.Key, StringComparison.OrdinalIgnoreCase)) + 1;
+            int playerNumber = Array.FindIndex(
+                armyPlayers,
+                p => string.Equals(p, entry.Key, StringComparison.OrdinalIgnoreCase)
+            ) + 1;
             if (playerNumber <= 0 || helperPendingPlayers.Contains(playerNumber) || playerNumber < localPlayerNumber)
                 return true;
         }
@@ -3673,7 +3781,8 @@ public class CoreArmyFJ
         }
 
         // 3. Ensure the class is enhanced before equipping (an unenhanced class has 0 stats and fails RankUp/Combat).
-        // Pass ForceEnh: true so CoreAdvanced enhances only the unenhanced class and returns before touching equipped Forge/Awe gear.
+        // Pass ForceEnh: true so CoreAdvanced enhances only the unenhanced class and returns before touching equipped
+        // Forge/Awe gear.
         if (
             Bot.Inventory.TryGetItem(targetClass, out InventoryItem? classItem)
             && classItem != null
@@ -3717,7 +3826,11 @@ public class CoreArmyFJ
             ? (Bot.Player.CurrentClass?.Name ?? "generic")
             : className.Trim();
 
-        bool inDoomKitten = string.Equals(NormalizeMapKey(Bot.Map?.Name), "doomkitten", StringComparison.OrdinalIgnoreCase);
+        bool inDoomKitten = string.Equals(
+            NormalizeMapKey(Bot.Map?.Name),
+            "doomkitten",
+            StringComparison.OrdinalIgnoreCase
+        );
         bool isDoomKittenShinobi =
             inDoomKitten
             && (
@@ -3777,7 +3890,11 @@ public class CoreArmyFJ
         try
         {
             string currentClassName = Bot.Player.CurrentClass?.Name ?? "generic";
-            bool inDoomKitten = string.Equals(NormalizeMapKey(Bot.Map?.Name), "doomkitten", StringComparison.OrdinalIgnoreCase);
+            bool inDoomKitten = string.Equals(
+                NormalizeMapKey(Bot.Map?.Name),
+                "doomkitten",
+                StringComparison.OrdinalIgnoreCase
+            );
             bool isDoomKittenOverride =
                 inDoomKitten
                 && (
@@ -4061,7 +4178,13 @@ public class CoreArmyFJ
             // Safety: a pending account without a valid room takes a free seat or a new room.
             foreach (int i in pendingIdx.Where(i => layout[i] == RoomLayoutWaiting).ToList())
             {
-                int room = members.Where(m => m.Value < cap).OrderBy(m => m.Value).ThenBy(m => m.Key).Select(m => m.Key).DefaultIfEmpty(-1).First();
+                int room = members
+                    .Where(m => m.Value < cap)
+                    .OrderBy(m => m.Value)
+                    .ThenBy(m => m.Key)
+                    .Select(m => m.Key)
+                    .DefaultIfEmpty(-1)
+                    .First();
                 if (room < 0)
                 {
                     room = 0;
@@ -4126,11 +4249,16 @@ public class CoreArmyFJ
         List<string> parts = new();
         foreach (int room in layout.Where(r => r >= 0).Distinct().OrderBy(r => r))
         {
-            IEnumerable<string> players = Enumerable.Range(0, layout.Length).Where(i => layout[i] == room).Select(i => $"P{i + 1}");
+            IEnumerable<string> players = Enumerable.Range(0, layout.Length).Where(i => layout[i] == room).Select(
+                i => $"P{i + 1}"
+            );
             parts.Add($"room+{room}: {string.Join(",", players)}");
         }
 
-        List<string> waiting = Enumerable.Range(0, layout.Length).Where(i => layout[i] < 0).Select(i => $"P{i + 1}").ToList();
+        List<string> waiting = Enumerable.Range(0, layout.Length)
+            .Where(i => layout[i] < 0)
+            .Select(i => $"P{i + 1}")
+            .ToList();
         if (waiting.Count > 0)
             parts.Add($"waiting: {string.Join(",", waiting)}");
         return string.Join(" | ", parts);
@@ -4158,7 +4286,12 @@ public class CoreArmyFJ
             string[] parts = File.ReadAllText(path).Trim().Split('|');
             if (
                 parts.Length != 2
-                || !long.TryParse(parts[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long id)
+                || !long.TryParse(
+                    parts[0],
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out long id
+                )
                 || id != objectiveId
             )
                 return null;
@@ -4170,7 +4303,15 @@ public class CoreArmyFJ
             int[] layout = new int[rooms.Length];
             for (int i = 0; i < rooms.Length; i++)
             {
-                if (!int.TryParse(rooms[i], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out layout[i]) || layout[i] < RoomLayoutWaiting)
+                if (
+                    !int.TryParse(
+                        rooms[i],
+                        System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out layout[i]
+                    )
+                    || layout[i] < RoomLayoutWaiting
+                )
                     return null;
             }
             return layout;
@@ -4190,7 +4331,10 @@ public class CoreArmyFJ
         {
             string path = RoomLayoutPath(objectiveName);
             string temp = $"{path}.{armyPlayerIndex + 1}.tmp";
-            string content = $"{objectiveId.ToString(System.Globalization.CultureInfo.InvariantCulture)}|{string.Join(",", layout)}";
+            string content = $"{objectiveId.ToString(System.Globalization.CultureInfo.InvariantCulture)}|{string.Join(
+                ",",
+                layout
+            )}";
             File.WriteAllText(temp, content);
             if (File.Exists(path))
                 File.Delete(path);
@@ -4201,13 +4345,23 @@ public class CoreArmyFJ
 
     // Called once per objective loop. The coordinator is the lowest-numbered finished account:
     // accounts still working may sit inside a long farm call and cannot react in time.
-    private void RefreshRoomLayout(string objectiveName, long objectiveId, int cap, int seatCap, List<int> pendingPlayers, List<int> helperPlayers)
+    private void RefreshRoomLayout(
+        string objectiveName,
+        long objectiveId,
+        int cap,
+        int seatCap,
+        List<int> pendingPlayers,
+        List<int> helperPlayers
+    )
     {
         int[]? fromFile = ReadRoomLayout(objectiveName, objectiveId);
         if (fromFile != null && (activeRoomLayout == null || !fromFile.SequenceEqual(activeRoomLayout)))
         {
             activeRoomLayout = fromFile;
-            Core.Logger($"Army objective {objectiveName}: rooms updated -> {DescribeRoomLayout(fromFile)}.", "CoreArmyFJ");
+            Core.Logger(
+                $"Army objective {objectiveName}: rooms updated -> {DescribeRoomLayout(fromFile)}.",
+                "CoreArmyFJ"
+            );
         }
 
         if (activeRoomLayout == null || helperPlayers.Count == 0 || helperPlayers.Min() != armyPlayerIndex + 1)
@@ -4303,7 +4457,9 @@ public class CoreArmyFJ
     // (2026-11-25). Leave combat in place first (known safe cell), then try /whitemap a bounded
     // number of times.
     // ---------------------------------------------------------------------------------------
-    private static readonly Dictionary<string, (string Cell, string Pad)> KnownSafeCells = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, (string Cell, string Pad)> KnownSafeCells = new(
+        StringComparer.OrdinalIgnoreCase
+    )
     {
         // Same cell the Xan chain already parks in after each step.
         ["xantown"] = ("r12", "Left"),
@@ -4427,7 +4583,10 @@ public class CoreArmyFJ
 
         if (
             whitemapJoinFailedRecently
-            && unchecked(Environment.TickCount - lastWhitemapJoinFailTick) < Math.Max(10, WhitemapJoinRetryCooldownSeconds) * 1000
+            && unchecked(Environment.TickCount - lastWhitemapJoinFailTick) < Math.Max(
+                10,
+                WhitemapJoinRetryCooldownSeconds
+            ) * 1000
         )
             return false;
 
@@ -4549,7 +4708,10 @@ public class CoreArmyFJ
         if (unreachableHelperTargets.Add(normalizedTarget))
         {
             Core.Logger(
-                $"Teammate '{normalizedTarget}' is in a full room ({where}); not retrying for {Math.Max(30, UnreachableHelperRetrySeconds)}s.",
+                $"Teammate '{normalizedTarget}' is in a full room ({where}); not retrying for {Math.Max(
+                    30,
+                    UnreachableHelperRetrySeconds
+                )}s.",
                 "CoordinateFollowAndCombat"
             );
         }
@@ -4577,7 +4739,12 @@ public class CoreArmyFJ
                     string[] parts = line.Split('=');
                     if (
                         parts.Length == 2
-                        && int.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int max)
+                        && int.TryParse(
+                            parts[1].Trim(),
+                            System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            out int max
+                        )
                         && max > 0
                     )
                         caps[parts[0].Trim()] = max;
@@ -4629,7 +4796,11 @@ public class CoreArmyFJ
         try
         {
             string? map = NormalizeMapKey(Bot.Map?.Name);
-            if (string.IsNullOrEmpty(map) || string.Equals(map, lastRecordedCapMap, StringComparison.OrdinalIgnoreCase) || !Bot.Map.Loaded)
+            if (
+                string.IsNullOrEmpty(map)
+                || string.Equals(map, lastRecordedCapMap, StringComparison.OrdinalIgnoreCase)
+                || !Bot.Map.Loaded
+            )
                 return;
 
             int max = DetectCurrentMapMaxPlayers();
@@ -4696,7 +4867,14 @@ public class CoreArmyFJ
                 return 0;
 
             string raw = File.ReadAllText(capPath).Trim();
-            if (int.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int cap))
+            if (
+                int.TryParse(
+                    raw,
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out int cap
+                )
+            )
                 return cap > 0 ? cap : 0;
         }
         catch { }
@@ -4759,7 +4937,8 @@ public class CoreArmyFJ
             ? null
             : $"{armySyncPath}.ROOMFULL.{map}.{room}.{armySessionId}";
 
-    /// <summary>This account's join into <paramref name="room"/> of the current objective map was rejected as full.</summary>
+    /// <summary>This account's join into <paramref name="room"/> of the current objective map was rejected as
+    /// full.</summary>
     public void ReportRoomFull(int room)
     {
         string? map = currentObjectiveMap;
@@ -4794,7 +4973,10 @@ public class CoreArmyFJ
             if (knownCap > 0 && seenHere > knownCap)
             {
                 RecordMapMaxPlayers(map, seenHere);
-                Core.Logger($"Raised room cap for '/{map}': {seenHere} players seen in room {room} (was {knownCap}).", "CoreArmyFJ");
+                Core.Logger(
+                    $"Raised room cap for '/{map}': {seenHere} players seen in room {room} (was {knownCap}).",
+                    "CoreArmyFJ"
+                );
             }
 
             string? path = RoomFullReportPath(map, room);
@@ -4802,7 +4984,14 @@ public class CoreArmyFJ
                 return;
 
             string raw = File.ReadAllText(path).Trim();
-            if (!long.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long ticks))
+            if (
+                !long.TryParse(
+                    raw,
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out long ticks
+                )
+            )
                 return;
 
             // Called from the objective loop and the StallGuard thread.
@@ -4812,7 +5001,11 @@ public class CoreArmyFJ
                     return;
             }
 
-            if (DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc) > TimeSpan.FromSeconds(RoomFullReportFreshSeconds))
+            if (
+                DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc) > TimeSpan.FromSeconds(
+                    RoomFullReportFreshSeconds
+                )
+            )
                 return;
 
             int playersHere = Bot.Map.PlayerNames?.Count() ?? 0;
@@ -4825,7 +5018,9 @@ public class CoreArmyFJ
 
             RecordMapMaxPlayers(map, playersHere);
             Core.Logger(
-                $"Learned room cap for '/{map}': {playersHere} players/room (a teammate was rejected from room {room}; previous cap {(known > 0 ? known.ToString() : "unknown")}).",
+                $"Learned room cap for '/{map}': {playersHere} players/room (a teammate was rejected from room {room}; previous cap {(known > 0
+                    ? known.ToString()
+                    : "unknown")}).",
                 "CoreArmyFJ"
             );
         }
@@ -4868,7 +5063,13 @@ public class CoreArmyFJ
                 return 0;
 
             string raw = File.ReadAllText(path).Trim();
-            return int.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int room) && room > 0
+            return int.TryParse(
+                raw,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out int room
+            )
+                && room > 0
                 ? room
                 : 0;
         }
