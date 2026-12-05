@@ -5312,7 +5312,7 @@ public class ArmyFarmerJoeDoAll
             return false;
 
         // 3b. Blacksmithing Rank 5 (Traditional Rank 4 via Quest 2777 + 6 shared rounds of Quest 8736)
-        if (!RunBracket60LacerateBlacksmithingRank5(HasBlacksmithRank5, core))
+        if (!RunCoordinatedBlacksmithingRankStep("BRACKET60_LACERATE", 5, 6, HasBlacksmithRank5))
             return false;
 
         // 3c. Coordinate the 6 required items for Quest 8739 (Lacerate)
@@ -5370,141 +5370,6 @@ public class ArmyFarmerJoeDoAll
             )
         )
             return false;
-
-        return true;
-    }
-
-    private bool RunBracket60LacerateBlacksmithingRank5(Func<bool> HasBlacksmithRank5, CoreBots core)
-    {
-        if (!RunBlacksmithingRank4Step("BRACKET60_LACERATE_BLACKSMITH_REP_4", HasBlacksmithRank5))
-            return false;
-
-        // Coordinate Quest 8736 (Intensive Metallic Mastery: 2,500 Rep per turn-in, 12,500 Rep from Rank 4 to Rank 5)
-        // Split across its 3 maps per round so the entire army fights Hydra Head 25, Creature Creation, and Dread Klunk together!
-        for (int round = 1; round <= 6; round++)
-        {
-            int currentRound = round;
-            bool roundCompleted = false;
-
-            if (
-                !RunSubgroupCooperativeObjective(
-                    0,
-                    $"BRACKET60_LACERATE_BS8736_R{currentRound}_HYDRA",
-                    () => HasBlacksmithRank5() || core.CheckInventory("Hydra Scale Piece", 75, toInv: false),
-                    () =>
-                    {
-                        if (HasBlacksmithRank5() || core.CheckInventory("Hydra Scale Piece", 75))
-                            return;
-
-                        core.AddDrop("Hydra Scale Piece", "Creature Shard", "Monster Trophy");
-                        core.EnsureAccept(8736);
-                        SetClass(ClassType.Solo);
-                        core.HuntMonster(
-                            "hydrachallenge",
-                            "Hydra Head 25",
-                            "Hydra Scale Piece",
-                            75,
-                            isTemp: false,
-                            log: false
-                        );
-                    },
-                    (targetPlayerNumber, targetPlayerName) =>
-                    {
-                        Army.CoordinateFollowAndCombat(
-                            targetPlayerName,
-                            "Hydra Head 25",
-                            targetMap: "hydrachallenge"
-                        );
-                    },
-                targetMap: "hydrachallenge"
-                )
-            )
-                return false;
-
-            if (
-                !RunSubgroupCooperativeObjective(
-                    4,
-                    $"BRACKET60_LACERATE_BS8736_R{currentRound}_MAUL",
-                    () => HasBlacksmithRank5() || core.CheckInventory("Creature Shard", 1, toInv: false),
-                    () =>
-                    {
-                        if (HasBlacksmithRank5() || core.CheckInventory("Creature Shard", 1))
-                            return;
-
-                        core.AddDrop("Hydra Scale Piece", "Creature Shard", "Monster Trophy");
-                        core.EnsureAccept(8736);
-                        SetClass(ClassType.Solo);
-                        core.HuntMonster(
-                            "maul",
-                            "Creature Creation",
-                            "Creature Shard",
-                            1,
-                            isTemp: false,
-                            log: false
-                        );
-                    },
-                    (targetPlayerNumber, targetPlayerName) =>
-                    {
-                        Army.CoordinateFollowAndCombat(
-                            targetPlayerName,
-                            "Creature Creation",
-                            targetMap: "maul"
-                        );
-                    },
-                    targetMap: "maul"
-                )
-            )
-                return false;
-
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        $"BRACKET60_LACERATE_BS8736_R{currentRound}_KLUNK",
-                        () => HasBlacksmithRank5() || roundCompleted,
-                        () =>
-                        {
-                            if (HasBlacksmithRank5() || roundCompleted)
-                                return;
-
-                            ApplyCurrentArmyRoomSettings();
-                            core.AddDrop("Hydra Scale Piece", "Creature Shard", "Monster Trophy");
-                            core.EnsureAccept(8736);
-                            SetClass(ClassType.Solo);
-                            core.HuntMonster(
-                                "towerofdoom",
-                                "Dread Klunk",
-                                "Monster Trophy",
-                                15,
-                                isTemp: false,
-                                log: false
-                            );
-                            LeaveCombatRoomForEquipmentChange();
-                            core.EnsureComplete(8736);
-                            roundCompleted = true;
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(
-                                targetPlayerName,
-                                "Dread Klunk",
-                                targetMap: "towerofdoom"
-                            );
-                        },
-                        prepareForCombat: () => ApplyCurrentArmyRoomSettings(),
-                        resolveSubgroupCap: () => ProbeMapSubgroupCapForArmy("towerofdoom"),
-                        targetMap: "towerofdoom"
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
-        }
 
         return true;
     }
@@ -8727,23 +8592,7 @@ public class ArmyFarmerJoeDoAll
             return false;
 
         // 3f. Re-run SmartEnhance so all accounts apply their unlocked Forge Helm enhancements
-        return RunCoordinatedTurnInStep(
-            "BRACKET70_FORGE_HELM_ENHANCE",
-            () => false,
-            () => true,
-            () =>
-            {
-                if (!ShouldPreserveEquippedGear() && !IsDisableAutoEnhanceEnabled())
-                {
-                    string? currentClass = Bot.Player.CurrentClass?.Name;
-                    if (!string.IsNullOrWhiteSpace(currentClass))
-                    {
-                        ApplyAndRecordSmartEnhance(currentClass);
-                        Army.StartClassSkills(currentClass);
-                    }
-                }
-            }
-        );
+        return RunForgeEnhanceEquippedStep("BRACKET70_FORGE_HELM_ENHANCE");
     }
 
     private bool RunSingleForgeHelmUnlockStep(
@@ -13427,25 +13276,7 @@ public class ArmyFarmerJoeDoAll
         if (!RunStep3AForgeCape(core))
             return false;
 
-        if (
-            !RunCoordinatedTurnInStep(
-                "STEP3A_FORGE_ENHANCE_EQUIPPED",
-                () => false,
-                () => true,
-                () =>
-                {
-                    if (!ShouldPreserveEquippedGear() && !IsDisableAutoEnhanceEnabled())
-                    {
-                        string? currentClass = Bot.Player.CurrentClass?.Name;
-                        if (!string.IsNullOrWhiteSpace(currentClass))
-                        {
-                            ApplyAndRecordSmartEnhance(currentClass);
-                            Army.StartClassSkills(currentClass);
-                        }
-                    }
-                }
-            )
-        )
+        if (!RunForgeEnhanceEquippedStep("STEP3A_FORGE_ENHANCE_EQUIPPED"))
             return false;
 
         _syncedClassType = ClassType.None;
@@ -14457,10 +14288,11 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 3B: Dragon of Time chain (coordinated)
 
+    private static bool HasArchFiend() => CoreBots.Instance.CheckInventory("ArchFiend", 1, toInv: false);
+
     private bool RunStep3BArchFiend()
     {
         CoreBots core = CoreBots.Instance;
-        bool HasArchFiend() => core.CheckInventory("ArchFiend", 1, toInv: false);
 
         // All accounts (including helpers) need 50 Bone Dust in inventory to enter /tercessuinotlim.
         if (
@@ -14502,7 +14334,6 @@ public class ArmyFarmerJoeDoAll
     {
         CoreBots core = CoreBots.Instance;
         const int ContractQuest = 8476;
-        bool HasArchFiend() => core.CheckInventory("ArchFiend", 1, toInv: false);
         bool HasContract() => HasArchFiend() || core.CheckInventory("Abyssal Contract");
         bool NeedsAbyssalStar() => !HasContract() && !core.CheckInventory("Abyssal Star");
         bool NeedsBloodStar() => !HasContract() && !core.CheckInventory("Blood Star of the Archfiend");
@@ -14608,11 +14439,11 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 3B: ArchFiend chain (coordinated)
 
+    // By class ID (as CoreYnR): "Yami no Ronin" is also a cosmetic armor (53863) that a name check matches.
+    private bool HasYnR() => HasClassInInventory(53841);
+
     private bool RunStep3BYamiNoRonin()
     {
-        // By class ID (as CoreYnR): "Yami no Ronin" is also a cosmetic armor (53863) that a name check matches.
-        bool HasYnR() => HasClassInInventory(53841);
-
         // The scrolls used to run as two per-account doWorks (CoreYnR); now synced steps (2026-11-30).
         if (!Army.AllPlayersSatisfy("STEP3B_YNR_ALL_HAVE", HasYnR))
         {
@@ -14631,7 +14462,6 @@ public class ArmyFarmerJoeDoAll
     private bool RunStep3BYnRChain()
     {
         CoreBots core = CoreBots.Instance;
-        bool HasYnR() => HasClassInInventory(53841);
         bool HasBMScroll() => HasYnR() || core.CheckInventory("Blademaster Sword Scroll", toInv: false);
         bool HasYokaiScroll() => HasYnR() || core.CheckInventory("Yokai Sword Scroll", toInv: false);
         // Route per account, exactly as CoreYnR.BlademasterSwordScroll decides (it ignores its nonLegion argument):
@@ -14944,13 +14774,15 @@ public class ArmyFarmerJoeDoAll
     /// Step 3C: Level 90 Progression.
     /// - Level 90 + Enhance + Best Boost Gear
     /// - Dailies: LoO (7156-7165), Dage's Scroll Fragment (3596)
+    /// - Age of Ruin story (AOR + SoW ManaCradle), needed by Scion of Flames, Kathool Adept and King's Echo
     /// - Verus DoomKnight (Rank 10 Evil + coordinated /terminatemple questline + Rank 10)
     /// - Forge Capes (Blacksmithing Rank 9 + Good Rank 10 + Absolution -> Vainglory -> Avarice -> Penitence -> Lament)
+    /// - Scion of Flames, Liberta Aeterna, Kathool Adept
     /// </summary>
     public bool RunStep3C()
     {
         CoreBots core = CoreBots.Instance;
-        core.Logger("Step 3C: Starting Level 90 Progression (Verus DoomKnight & Forge Capes)...");
+        core.Logger("Step 3C: Starting Level 90 Progression (AOR story, VDK, Forge Capes, SoF, Liberta Aeterna & KA)...");
 
         if (!Army.SyncArmy("STEP3C_90_START"))
             return false;
@@ -16737,12 +16569,13 @@ public class ArmyFarmerJoeDoAll
     /// - Forge Weapons: Hero's Valiance (8741) & Ravenous (9560)
     /// - Endgame Gear: Infernal ArchFiend (+40% All Races), Hollowborn Reaper's Scythe (+40% All Damage)
     /// - Final Questline: Awe-scention (Awescended)
+    /// - Elysium (Celestial Past story) and King's Echo
     /// </summary>
     public bool RunStep4A()
     {
         CoreBots core = CoreBots.Instance;
         core.Logger(
-            "Step 4A: Starting Level 100 Endgame Progression (VHL, AI, Valiance, Ravenous, Infernal ArchFiend, Hollowborn Reaper's Scythe & Awescended)..."
+            "Step 4A: Starting Level 100 Endgame Progression (VHL, AI, Forge Weapons & Gear, Awescended, Elysium & KE)..."
         );
 
         if (!Army.SyncArmy("STEP4A_100_START"))
@@ -18945,6 +18778,27 @@ public class ArmyFarmerJoeDoAll
         if (!string.IsNullOrWhiteSpace(Bot.Player.CurrentClass?.Name))
             Army.EnsureSkillRotationActive();
     }
+
+    // After a Forge unlock: every account re-runs SmartEnhance on the class it wears, so the newly
+    // unlocked Forge enhancements are applied (skipped when gear is preserved or auto-enhance is off).
+    private bool RunForgeEnhanceEquippedStep(string objectiveName) =>
+        RunCoordinatedTurnInStep(
+            objectiveName,
+            () => false,
+            () => true,
+            () =>
+            {
+                if (ShouldPreserveEquippedGear() || IsDisableAutoEnhanceEnabled())
+                    return;
+
+                string? currentClass = Bot.Player.CurrentClass?.Name;
+                if (string.IsNullOrWhiteSpace(currentClass))
+                    return;
+
+                ApplyAndRecordSmartEnhance(currentClass);
+                Army.StartClassSkills(currentClass);
+            }
+        );
 
     private bool RunBracketLevelAndEnhance(string objectiveName, int targetLevel)
     {
