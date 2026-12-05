@@ -13564,8 +13564,7 @@ public class ArmyFarmerJoeDoAll
         else if (!Army.SyncArmy("STEP3B_DOT_CLASS_SKIP"))
             return false;
 
-        RankUpClassForArmy("Dragon of Time");
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP3B_DOT_RANK_10", "Dragon of Time");
     }
 
     #region Step 3B: Dragon of Time chain (coordinated)
@@ -14428,8 +14427,7 @@ public class ArmyFarmerJoeDoAll
         else if (!Army.SyncArmy("STEP3B_AF_CLASS_SKIP"))
             return false;
 
-        RankUpClassForArmy("ArchFiend");
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP3B_AF_RANK_10", "ArchFiend");
     }
 
     #region Step 3B: ArchFiend chain (coordinated)
@@ -14591,8 +14589,7 @@ public class ArmyFarmerJoeDoAll
         else if (!Army.SyncArmy("STEP3B_YNR_SKIP"))
             return false;
 
-        RankUpClassForArmy("Yami no Ronin");
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP3B_YNR_RANK_10", "Yami no Ronin");
     }
 
     #region Step 3B: Yami no Ronin chain (coordinated)
@@ -15093,8 +15090,7 @@ public class ArmyFarmerJoeDoAll
         )
             return false;
 
-        RankUpClassForArmy("Verus DoomKnight");
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP3C_VDK_RANK_10", "Verus DoomKnight");
     }
 
     #region Step 3C: Verus DoomKnight chain (coordinated)
@@ -16401,10 +16397,7 @@ public class ArmyFarmerJoeDoAll
         int GoldNeeded() => Math.Max(0, VouchersNeeded() - VouchersOwned()) * 100_000;
 
         if (Army.AllPlayersSatisfy("STEP3C_SOF_ALL_HAVE", HasSOF))
-        {
-            RankUpClassForArmy(sof);
-            return !Bot.ShouldExit;
-        }
+            return RankUpClassTogether("STEP3C_SOF_RANK_10", sof);
 
         bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_SOF_{step}", done, work);
 
@@ -16551,10 +16544,7 @@ public class ArmyFarmerJoeDoAll
             }))
             return false;
 
-        if (HasSOF())
-            RankUpClassForArmy(sof);
-
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP3C_SOF_RANK_10", sof);
     }
 
     private bool RunStep3CLibertaAeterna()
@@ -16638,10 +16628,7 @@ public class ArmyFarmerJoeDoAll
         int GoldNeeded() => Math.Max(0, VouchersNeeded() - VouchersOwned()) * 25_000;
 
         if (Army.AllPlayersSatisfy("STEP3C_KA_ALL_HAVE", HasKA))
-        {
-            RankUpClassForArmy(ka);
-            return !Bot.ShouldExit;
-        }
+            return RankUpClassTogether("STEP3C_KA_RANK_10", ka);
 
         bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_KA_{step}", done, work);
         bool QuestFarm(string key, string map, Func<int> needed, string material, int questId, Action round) =>
@@ -16823,10 +16810,7 @@ public class ArmyFarmerJoeDoAll
             targetMap: "callofkathool"))
             return false;
 
-        if (HasKA())
-            RankUpClassForArmy(ka);
-
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP3C_KA_RANK_10", ka);
     }
     #endregion Step 3C: Level 90 Progression
 
@@ -16944,10 +16928,7 @@ public class ArmyFarmerJoeDoAll
         bool NeedCrystalB() => !HasVoidHighlord() && !Has(crystalB);
 
         if (Army.AllPlayersSatisfy("STEP4A_VHL_ALL_DONE", () => HasVoidHighlord() && Rounds() == 0))
-        {
-            RankUpClassForArmy("Void Highlord");
-            return !Bot.ShouldExit;
-        }
+            return RankUpClassTogether("STEP4A_VHL_RANK_10", "Void Highlord");
 
         bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP4A_VHL_{step}", done, work);
         bool GroupFarm(string step, ClassType role, Func<bool> done, Action farm, string? map = null) =>
@@ -17088,8 +17069,7 @@ public class ArmyFarmerJoeDoAll
             core.Logger($"Void Highlord: not enough Elders' Blood yet ({OwnedQuantity(RoentgeniumName)}/15 Roentgenium, "
                 + $"Void Crystal B: {(Has(crystalB) ? "ok" : "missing")}). Skipping for today; a later run continues it.");
 
-        RankUpClassForArmy("Void Highlord");
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP4A_VHL_RANK_10", "Void Highlord");
     }
     #endregion Step 4A: Void Highlord + Roentgenium of Nulgath (coordinated)
 
@@ -17145,10 +17125,7 @@ public class ArmyFarmerJoeDoAll
         bool NeedAny() => !HasAI() && !QDone(9697);
 
         if (Army.AllPlayersSatisfy("STEP4A_AI_ALL_HAVE", HasAI))
-        {
-            RankUpClassForArmy(ai);
-            return !Bot.ShouldExit;
-        }
+            return RankUpClassTogether("STEP4A_AI_RANK_10", ai);
 
         bool Solo(string step, Func<bool> done, Action work, ClassType loadout = ClassType.Solo) =>
             RunSoloOkStep($"STEP4A_AI_{step}", done, () =>
@@ -17396,8 +17373,7 @@ public class ArmyFarmerJoeDoAll
         if (!Solo("CLASS_BUY", HasAI, () => Adv.BuyItem("arcana", 2436, ai), ClassType.Farm))
             return false;
 
-        RankUpClassForArmy(ai);
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP4A_AI_RANK_10", ai);
     }
 
     // Infernal Arena story (9356-9377) with InfernalArenaLW (user 2026-12-03: use it wherever /infernalarena is
@@ -18284,10 +18260,7 @@ public class ArmyFarmerJoeDoAll
             + Math.Max(0, N(Need(reforged), 100) - OwnedQuantity("Gold Voucher 500k")) * 500_000L;
 
         if (Army.AllPlayersSatisfy("STEP4A_KE_ALL_HAVE", HasKE))
-        {
-            RankUpClassForArmy(ke);
-            return !Bot.ShouldExit;
-        }
+            return RankUpClassTogether("STEP4A_KE_RANK_10", ke);
 
         bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP4A_KE_{step}", done, work);
         bool QuestFarm(string key, string map, Func<int> needed, string material, int questId, int legendId, Action round) =>
@@ -18498,10 +18471,7 @@ public class ArmyFarmerJoeDoAll
             }))
             return false;
 
-        if (HasKE())
-            RankUpClassForArmy(ke);
-
-        return !Bot.ShouldExit;
+        return RankUpClassTogether("STEP4A_KE_RANK_10", ke);
     }
     #endregion Step 4A: Level 100 Endgame Progression
 
@@ -19118,6 +19088,37 @@ public class ArmyFarmerJoeDoAll
             compositionType: ClassType.Farm,
             targetMap: Bot.Player.Level >= 75 ? "icestormunder" : "icestormarena"
         );
+
+    // Rank-up at the end of a class chain (DoT, ArchFiend, YnR, VDK, SoF, KA, VHL, AI, KE). Called
+    // bare, accounts that reached Rank 10 first went straight to the next barrier and idled while the
+    // rest ranked alone in /icestormunder (STEP3B YnR, 2026-12-05: P6/P7 done at 00:06, P4 still
+    // ranking at 00:19). As a cooperative objective the finished accounts follow and help.
+    private bool RankUpClassTogether(string objectiveName, string className)
+    {
+        // attempted: a class that cannot reach Rank 10 must not hold the Army forever.
+        bool attempted = false;
+        bool Done() => attempted || !HasClassInInventory(className) || HasRank10Class(className);
+
+        bool ok = RunCooperativeObjective(
+            objectiveName,
+            Done,
+            () =>
+            {
+                if (Done())
+                    return;
+                RankUpClassForArmy(className);
+                attempted = !Bot.ShouldExit;
+            },
+            (targetPlayerNumber, targetPlayerName) =>
+            {
+                HelpRankUpClass(targetPlayerName);
+            }
+        );
+
+        // Helpers end on their Farm class: the next step resyncs the loadout.
+        _syncedClassType = ClassType.None;
+        return ok && !Bot.ShouldExit;
+    }
 
     private void RankUpClassForArmy(string className)
     {
