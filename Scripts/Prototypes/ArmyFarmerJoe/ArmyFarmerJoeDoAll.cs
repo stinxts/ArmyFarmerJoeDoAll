@@ -13453,6 +13453,105 @@ public class ArmyFarmerJoeDoAll
 
         return true;
     }
+
+    // /darkally story (7419-7428), required for Yami (7409). Shared by Praxis (3A) and Yami no Ronin (3B).
+    private CoordinatedStoryStep[] DarkAllySteps()
+    {
+        CoreBots core = CoreBots.Instance;
+        return new CoordinatedStoryStep[]
+        {
+            new(
+                7419,
+                "darkally",
+                "Shadow",
+                () =>
+                {
+                    Story.MapItemQuest(7419, "darkally", 7179, 6);
+                    core.KillMonster("darkally", "r2", "Left", "Shadow", "Shadow Destroyed", 10, log: false);
+                    core.EnsureComplete(7419);
+                }
+            ),
+            new(
+                7420,
+                "darkally",
+                "Underworld Golem",
+                () =>
+                {
+                    core.EnsureAccept(7420);
+                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Granite", 8, log: false);
+                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Diamond", 8, log: false);
+                    core.EnsureComplete(7420);
+                }
+            ),
+            new(
+                7421,
+                "darkally",
+                "*",
+                () =>
+                {
+                    Story.MapItemQuest(7421, "darkally", 7180, 1);
+                    Story.MapItemQuest(7421, "darkally", 7181, 8);
+                }
+            ),
+            new(
+                7422,
+                "darkally",
+                "Dark Makai",
+                () =>
+                {
+                    core.EnsureAccept(7422);
+                    core.Join("darkally", "r2", "Left");
+                    while (!Bot.ShouldExit && !core.CheckInventory(53855, 10))
+                        core.KillMonster("darkally", "r2", "Left", "Dark Makai", log: false);
+                    core.EnsureComplete(7422);
+                }
+            ),
+            new(
+                7423,
+                "darkally",
+                "*",
+                () =>
+                {
+                    core.EnsureAccept(7423);
+                    core.KillMonster("darkally", "r2", "Left", 4452, "Shredded Shadow", 9, log: false);
+                    core.EnsureComplete(7423);
+                }
+            ),
+            new(
+                7424,
+                "darkally",
+                "Legion Defector",
+                () =>
+                {
+                    core.EnsureAccept(7424);
+                    core.HuntMonster("darkally", "Legion Defector", "Defectors Slain", 10, log: false);
+                    core.HuntMonster("darkally", "Legion Defector", "Legion Soul", 5, log: false);
+                    core.EnsureComplete(7424);
+                }
+            ),
+            new(
+                7425,
+                "darkally",
+                "Frozen Pyromancer",
+                () => Story.KillQuest(7425, "darkally", "Frozen Pyromancer"),
+                ClassType.Solo
+            ),
+            new(
+                7426,
+                "darkally",
+                "Underworld Golem",
+                () => Story.KillQuest(7426, "darkally", "Underworld Golem")
+            ),
+            new(7427, "darkally", "*", () => Story.MapItemQuest(7427, "darkally", 7182, 1)),
+            new(
+                7428,
+                "darkally",
+                "Underfiend",
+                () => Story.KillQuest(7428, "darkally", "Underfiend"),
+                ClassType.Solo
+            ),
+        };
+    }
     #endregion Step 3A: Level 75 Progression (13 LoC, LoO Daily, Additional Classes & Forge Weapons)
 
     #region Step 3B: Level 80 Progression (BBoA, Dragon of Time, ArchFiend, Yami no Ronin, Dage's Scroll Fragment Daily)
@@ -13639,38 +13738,6 @@ public class ArmyFarmerJoeDoAll
             core.SoloClass = previousSolo;
         }
     }
-
-    // Seats per room on solo steps once accounts finish: the pending account + helpers.
-    private const int SoloStepHelperSeats = 6;
-
-    // Mundane work (rep, XP, currency farms, shop buys): each pending account starts in its own
-    // room, barrier at the end. Accounts that finish switch to helper mode: they join the rooms of
-    // the accounts still working (up to SoloStepHelperSeats per room) and kill alongside them,
-    // instead of idling in /whitemap (user request, 2026-12-01).
-    private bool RunSoloOkStep(string objectiveName, Func<bool> isDone, Action work) =>
-        RunSubgroupCooperativeObjective(
-            1,
-            objectiveName,
-            isDone,
-            () =>
-            {
-                if (isDone())
-                    return;
-                LeaveCombatRoomForEquipmentChange();
-                work();
-            },
-            (targetPlayerNumber, targetPlayerName) =>
-            {
-                if (string.IsNullOrWhiteSpace(targetPlayerName))
-                {
-                    Bot.Sleep(1000);
-                    return;
-                }
-                Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
-            },
-            maxWorkAttempts: 3,
-            helperSeatsPerRoom: SoloStepHelperSeats
-        );
 
     private bool RunDoTLevel(int questId, int level) =>
         RunSoloOkStep(
@@ -14431,39 +14498,6 @@ public class ArmyFarmerJoeDoAll
     }
 
     #region Step 3B: ArchFiend chain (coordinated)
-    // Official currency farm run by every account still missing the item, in the shared Army
-    // room (same maps and cells), finished accounts help. targetMap (when the farm runs in one known
-    // map) splits the Army by that map's real room cap, e.g. /hydrachallenge (6) -> 4 + 3.
-    private bool RunGroupFarmStep(string objectiveName, ClassType role, Func<bool> isDone, Action work, string? targetMap = null) =>
-        RunCoordinatedCombatStep(
-            objectiveName,
-            isDone,
-            isDone,
-            "*",
-            role,
-            () =>
-            {
-                if (!isDone())
-                    work();
-            },
-            targetMap: targetMap
-        );
-
-    // Map of the Supplies farm when it runs at the Hydras (option on), else null (official multi-map farm).
-    private static string? HydraSuppliesMap => Bot.Config?.Get<bool>("SuppliesViaHydra") != false ? "hydrachallenge" : null;
-
-    // User rule (2026-11-30): wherever Supplies to Spin the Wheel of Chance is farmed, use the Hydra room
-    // (/hydrachallenge h90: 3 Hydra Heads, all drop Relic of Chaos), far faster with the whole Army.
-    // The Nation farms call Supplies without that option, so Supplies runs first with HydraChallenge;
-    // the official farm then only covers what is still missing.
-    // Option "SuppliesViaHydra" (default on) turns it off.
-    private static void FarmNationViaHydraSupplies(string item, int quant, bool returnItem, Action officialFarm)
-    {
-        if (Bot.Config?.Get<bool>("SuppliesViaHydra") != false)
-            Nation.Supplies(item, quant, ReturnItem: returnItem ? item : null, HydraChallenge: true);
-        officialFarm();
-    }
-
     private bool RunStep3BArchFiendChain()
     {
         CoreBots core = CoreBots.Instance;
@@ -14902,105 +14936,6 @@ public class ArmyFarmerJoeDoAll
         Bot.Wait.ForPickup("Meditation");
     }
 
-    // /darkally story (7419-7428), required for Yami (7409). Shared by Praxis (3A) and Yami no Ronin (3B).
-    private CoordinatedStoryStep[] DarkAllySteps()
-    {
-        CoreBots core = CoreBots.Instance;
-        return new CoordinatedStoryStep[]
-        {
-            new(
-                7419,
-                "darkally",
-                "Shadow",
-                () =>
-                {
-                    Story.MapItemQuest(7419, "darkally", 7179, 6);
-                    core.KillMonster("darkally", "r2", "Left", "Shadow", "Shadow Destroyed", 10, log: false);
-                    core.EnsureComplete(7419);
-                }
-            ),
-            new(
-                7420,
-                "darkally",
-                "Underworld Golem",
-                () =>
-                {
-                    core.EnsureAccept(7420);
-                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Granite", 8, log: false);
-                    core.HuntMonster("darkally", "Underworld Golem", "Underworld Diamond", 8, log: false);
-                    core.EnsureComplete(7420);
-                }
-            ),
-            new(
-                7421,
-                "darkally",
-                "*",
-                () =>
-                {
-                    Story.MapItemQuest(7421, "darkally", 7180, 1);
-                    Story.MapItemQuest(7421, "darkally", 7181, 8);
-                }
-            ),
-            new(
-                7422,
-                "darkally",
-                "Dark Makai",
-                () =>
-                {
-                    core.EnsureAccept(7422);
-                    core.Join("darkally", "r2", "Left");
-                    while (!Bot.ShouldExit && !core.CheckInventory(53855, 10))
-                        core.KillMonster("darkally", "r2", "Left", "Dark Makai", log: false);
-                    core.EnsureComplete(7422);
-                }
-            ),
-            new(
-                7423,
-                "darkally",
-                "*",
-                () =>
-                {
-                    core.EnsureAccept(7423);
-                    core.KillMonster("darkally", "r2", "Left", 4452, "Shredded Shadow", 9, log: false);
-                    core.EnsureComplete(7423);
-                }
-            ),
-            new(
-                7424,
-                "darkally",
-                "Legion Defector",
-                () =>
-                {
-                    core.EnsureAccept(7424);
-                    core.HuntMonster("darkally", "Legion Defector", "Defectors Slain", 10, log: false);
-                    core.HuntMonster("darkally", "Legion Defector", "Legion Soul", 5, log: false);
-                    core.EnsureComplete(7424);
-                }
-            ),
-            new(
-                7425,
-                "darkally",
-                "Frozen Pyromancer",
-                () => Story.KillQuest(7425, "darkally", "Frozen Pyromancer"),
-                ClassType.Solo
-            ),
-            new(
-                7426,
-                "darkally",
-                "Underworld Golem",
-                () => Story.KillQuest(7426, "darkally", "Underworld Golem")
-            ),
-            new(7427, "darkally", "*", () => Story.MapItemQuest(7427, "darkally", 7182, 1)),
-            new(
-                7428,
-                "darkally",
-                "Underfiend",
-                () => Story.KillQuest(7428, "darkally", "Underfiend"),
-                ClassType.Solo
-            ),
-        };
-    }
-
     #endregion Step 3B: Yami no Ronin chain (coordinated)
     #endregion Step 3B: Level 80 Progression
 
@@ -15062,568 +14997,6 @@ public class ArmyFarmerJoeDoAll
         core.Logger("Step 3C: Level 90 Progression completed.");
         return !Bot.ShouldExit;
     }
-
-    private bool RunStep3CVerusDoomKnight()
-    {
-        CoreBots core = CoreBots.Instance;
-        bool HasVDK() => core.CheckInventory("Verus DoomKnight", 1, toInv: false);
-
-        if (
-            !RunCooperativeObjective(
-                "STEP3C_VDK_EVIL_REP_10",
-                () => HasVDK() || Farm.FactionRank("Evil") >= 10,
-                () =>
-                {
-                    if (HasVDK() || Farm.FactionRank("Evil") >= 10)
-                        return;
-
-                    PrepareCombatLoadoutForArmy(ClassType.Farm);
-                    Farm.EvilREP(10);
-                },
-                (targetPlayerNumber, targetPlayerName) =>
-                {
-                    Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
-                },
-                prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Farm)
-            )
-            || !RunStep3CVDKChain(core, HasVDK)
-        )
-            return false;
-
-        return RankUpClassTogether("STEP3C_VDK_RANK_10", "Verus DoomKnight");
-    }
-
-    #region Step 3C: Verus DoomKnight chain (coordinated)
-    // VerusDoomKnightClass.GetClass split into Army steps (user, 2026-12-01). QuestData.json: every requirement is
-    // permanent and stacks to the amount asked, so each item is its own step and each quest is turned in together.
-    // Bosses: Army composition, together. Mob farms, gold and shop buys: each account, helpers join.
-    // Old story bosses (Doomwood zombies, Mysterious Dungeon, ADK's LoC lords) are trivial at level 80, so those
-    // official chains run per account (user rule: solo only for mundane work or really easy bosses).
-    private bool RunStep3CVDKChain(CoreBots core, Func<bool> HasVDK)
-    {
-        bool QuestDone(int questId) => HasVDK() || core.isCompletedBefore(questId, log: false);
-        bool Has(string item, int quant = 1) => HasVDK() || core.CheckInventory(item, quant, toInv: false);
-        bool Need9414() => !QuestDone(9414);
-
-        if (Army.AllPlayersSatisfy("STEP3C_VDK_ALL_DONE", HasVDK))
-            return !Bot.ShouldExit;
-
-        bool Fight(string step, string map, string helpMonster, Func<bool> done, Action work,
-            ClassType role = ClassType.Boss, Action? beforeHelp = null) =>
-            RunCoordinatedCombatStep($"STEP3C_VDK_{step}", done, done, helpMonster, role,
-                () =>
-                {
-                    if (!done())
-                        work();
-                },
-                targetMap: map, beforeHelp: beforeHelp);
-
-        // Boss drop for questId (accepted first; updateQuest replays the official Bot.Quests.UpdateQuest).
-        bool Hunt(string step, Func<bool> skip, int questId, string map, string monster, string item, int quant,
-            int updateQuest = 0) =>
-            Fight(step, map, monster, () => skip() || Has(item, quant), () =>
-            {
-                if (updateQuest > 0)
-                    Bot.Quests.UpdateQuest(updateQuest);
-                core.EnsureAccept(questId);
-                core.AddDrop(item);
-                core.HuntMonster(map, monster, item, quant, isTemp: false);
-            });
-
-        // Same, for the official HuntMonsterMapID calls (monster names from the SkuaSim collector in comments).
-        bool HuntId(string step, Func<bool> skip, int questId, string map, int monsterMapId, string item, int quant,
-            Action? before = null) =>
-            Fight(step, map, "*", () => skip() || Has(item, quant), () =>
-            {
-                before?.Invoke();
-                core.EnsureAccept(questId);
-                core.AddDrop(item);
-                core.HuntMonsterMapID(map, monsterMapId, item, quant, isTemp: false);
-            });
-
-        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_VDK_{step}", done, work);
-
-        bool FarmMob(string step, Func<bool> skip, int questId, string map, string monster, string item, int quant) =>
-            Solo(step, () => skip() || Has(item, quant), () =>
-            {
-                SetClass(ClassType.Farm);
-                core.EnsureAccept(questId);
-                core.AddDrop(item);
-                core.HuntMonster(map, monster, item, quant, isTemp: false);
-            });
-
-        bool TurnIn(int questId, int rewardId = -1, Func<bool>? done = null) =>
-            RunCoordinatedTurnInStep($"STEP3C_VDK_{questId}_TURNIN",
-                done ?? (() => QuestDone(questId)),
-                done ?? (() => QuestDone(questId)),
-                () =>
-                {
-                    Quest? data = TryLoadQuest(questId);
-                    if (data?.Requirements != null)
-                        UnbankIfOwned(data.Requirements.Select(r => r.Name).ToArray());
-                    core.EnsureAccept(questId);
-                    core.EnsureComplete(questId, rewardId);
-                    Bot.Wait.ForPickup("*");
-                });
-
-        Func<bool> Q(int questId) => () => QuestDone(questId);
-
-        bool Level80 = Solo("LEVEL_80", () => HasVDK() || Bot.Player.Level >= 80, () =>
-        {
-            EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
-            SetClass(ClassType.Farm);
-            Farm.Experience(80);
-            EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
-        });
-        if (!Level80)
-            return false;
-
-        // 9411 Body, Soul and Domination.
-        if (!(Hunt("9411_FEARS_BONES", Q(9411), 9411, "underrealm", "Fear", "Fear's Bones", 13)
-            && Hunt("9411_GRAY_MATTER", Q(9411), 9411, "brainmeat", "Brain Matter", "Gray Matter", 13)
-            && Hunt("9411_TITANIC_SPINE", Q(9411), 9411, "titanattack", "Titanic DoomKnight", "Titanic Spine", 13,
-                updateQuest: 8777)
-            && HuntId("9411_DK_PLATING", Q(9411), 9411, "valleyofdoom", 25, "Doom Knight Plating", 13)
-            && TurnIn(9411)))
-            return false;
-
-        // 9412 Of the Same Cloak. necrodungeon 47 = Dracolich Head 4, stonewooddeep 16 = Sir Kut.
-        if (!(HuntId("9412_MASK_OF_THE_SKULLS", Q(9412), 9412, "necrodungeon", 47, "The Mask of the Skulls", 1)
-            && Hunt("9412_WORSHIPPER_BLADE", Q(9412), 9412, "lumafortress", "Corrupted Luma",
-                "Doom Worshipper's Blade of Doom", 1)
-            && Hunt("9412_SHADOWCLOAK", Q(9412), 9412, "innershadows", "Krahen", "Empress' ShadowCloak", 1)
-            && Hunt("9412_CYBERNETIC_BLADE", Q(9412), 9412, "techfortress", "MechaVortrix", "Cybernetic Doom Blade", 1,
-                updateQuest: 7646)
-            && HuntId("9412_ASHERION_ARMOR", Q(9412), 9412, "stonewooddeep", 16, "Asherion Armor", 1, () =>
-            {
-                core.GhostItem(55823, "Kyger", 1, false, ItemCategory.Pet, "Time for training!", 1);
-                Bot.Quests.UpdateQuest(7650);
-            })
-            && TurnIn(9412)))
-            return false;
-
-        // 9413 Refracted Light.
-        if (!(FarmMob("9413_SHADOWFLAME_SPIKE", Q(9413), 9413, "brightshadow", "Shadowflame Paladin", "Shadowflame Spike", 150)
-            && FarmMob("9413_LIGHT_FIEND_HORN", Q(9413), 9413, "fiendshard", "Paladin Fiend", "Light Fiend Horn", 150)
-            && FarmMob("9413_SOUL_GLOW", Q(9413), 9413, "legionarena", "Dark Legion Paladin", "Underworld Soul Glow", 50)
-            && Hunt("9413_GOLD_HAMMER_CHIP", Q(9413), 9413, "noxustower", "General Goldhammer", "Gold Hammer Chip", 1)
-            && Hunt("9413_SHIMMERING_TENTACLE", Q(9413), 9413, "chaoslab", "Chaos Artix", "Shimmering Tentacle", 20)
-            && TurnIn(9413)))
-            return false;
-
-        // 9417 Life Carve (official replays UpdateQuest(3773) before accepting). wanders 46 = Sek-Duat.
-        if (!(HuntId("9417_TRACE_OF_LIGHT", Q(9417), 9417, "wanders", 46, "Trace of Light", 8,
-                () => Bot.Quests.UpdateQuest(3773))
-            && Hunt("9417_TRACE_OF_DARK", Q(9417), 9417, "lightguardwar", "Extreme Noxus", "Trace of Dark", 8, 3773)
-            && Hunt("9417_TRACE_OF_WIND", Q(9417), 9417, "eternalchaos", "Bandit Drakath", "Trace of Wind", 8, 3773)
-            && Hunt("9417_TRACE_OF_EARTH", Q(9417), 9417, "quibblehunt", "Entropy Dragon", "Trace of Earth", 8, 3773)
-            && Hunt("9417_TRACE_OF_ENERGY", Q(9417), 9417, "crashsite", "ProtoSartorium", "Trace of Energy", 8, 3773)
-            && Hunt("9417_TRACE_OF_ICE", Q(9417), 9417, "northlands", "Aisha's Drake", "Trace of Ice", 8, 3773)
-            && Hunt("9417_TRACE_OF_WATER", Q(9417), 9417, "deepchaos", "Kathool", "Trace of Water", 8, 3773)
-            && Hunt("9417_TRACE_OF_FIRE", Q(9417), 9417, "drakonnan", "Ultra Drakonnan", "Trace of Fire", 8, 3773)
-            && Hunt("9417_TRACE_OF_BACON", Q(9417), 9417, "battlefowl", "Zeuster Projection", "Trace of Bacon", 1, 3773)
-            && TurnIn(9417)))
-            return false;
-
-        // 9416 Soul Fracture.
-        if (!(Hunt("9416_SOUL_OF_ALTEON", Q(9416), 9416, "ultraalteon", "Ultra Chaos Alteon", "Soul of Alteon", 40)
-            && Hunt("9416_SOUL_OF_DETHRIX", Q(9416), 9416, "ebondungeon", "Dethrix", "Soul of Dethrix", 40)
-            && Hunt("9416_SOUL_OF_SEPULCHUROTH", Q(9416), 9416, "shadowstrike", "Sepulchuroth", "Soul of Sepulchuroth", 40)
-            && Hunt("9416_SOUL_OF_DRAKATH", Q(9416), 9416, "ultradrakath", "Champion of Chaos", "Soul of Drakath", 40)
-            && Hunt("9416_SOUL_OF_GRAVELYN", Q(9416), 9416, "ebilcorphq", "Gravelyn", "Soul of Gravelyn", 40)
-            && Hunt("9416_SOUL_OF_DOOM", Q(9416), 9416, "shadowvoid", "Fragment of Doom", "Soul of Doom", 40)
-            && TurnIn(9416)))
-            return false;
-
-        // 9418 Doom Spikes.
-        if (!(Fight("9418_DOOMKITTEN_MOLAR", "doomkitten", "*", () => QuestDone(9418) || Has("Doomkitten's Molar", 20),
-                () =>
-                {
-                    core.EnsureAccept(9418);
-                    KillDoomKittenForArmy("Doomkitten's Molar", 20, isTemp: false);
-                })
-            // /infernalarena is a strict 1-player map: each account alone with the solo-map class (ArchPaladin).
-            // InfernalArenaLW (released; user 2026-12-03): custom Deadly Duo fight, as the official VDK uses.
-            && RunSubgroupCooperativeObjective(1, "STEP3C_VDK_9418_DEADLY_DUO",
-                () => QuestDone(9418) || Has("Deadly Duo's Decayed Denture", 10),
-                () =>
-                {
-                    if (QuestDone(9418) || Has("Deadly Duo's Decayed Denture", 10))
-                        return;
-                    PrepareCombatLoadoutForArmy(ClassType.Solo, "infernalarena", singlePlayerMap: true);
-                    core.EnsureAccept(9418);
-                    core.AddDrop("Deadly Duo's Decayed Denture");
-                    InfernalLW.FarmDeadlyDuo("Deadly Duo's Decayed Denture", 10);
-                },
-                (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
-                maxWorkAttempts: 3)
-            && RunVoiceInTheSeaStep(core, "STEP3C_VDK_9418_MAW_OF_THE_SEA", 9418, "Maw of the Sea", 10,
-                () => QuestDone(9418) || Has("Maw of the Sea", 10))
-            && Solo("9418_XYFRAG_NERFKITTEN",
-                () => QuestDone(9418) || (Has("Xyfrag's Slimy Tooth", 5) && Has("Nerfkitten's Fang", 3)),
-                () =>
-                {
-                    SetClass(ClassType.Farm);
-                    int energyNeeded = 0;
-                    if (!core.CheckInventory("Xyfrag's Slimy Tooth", 5))
-                        energyNeeded += 250;
-                    if (!core.CheckInventory("Nerfkitten's Fang", 3))
-                        energyNeeded += 150;
-                    if (energyNeeded > 0)
-                        core.HuntMonster("thevoid", "Ninja", "Void Energy", energyNeeded, isTemp: false);
-                    Adv.BuyItem("thevoid", 1406, "Xyfrag's Slimy Tooth", 5);
-                    Adv.BuyItem("thevoid", 1406, "Nerfkitten's Fang", 3);
-                })
-            && TurnIn(9418)))
-            return false;
-
-        // 9414 Necrotic Blade: five items, each an official sub-chain split below.
-        if (!(RunVDKShadowReaperOfDoom(core, Need9414, Has, Fight, Solo)
-            && RunVDKSepulchuresOriginalHelm(core, Need9414, Has, Fight, Solo)
-            && RunVDKArchDoomKnightHelm(core, Need9414, Has, Hunt, Fight, Solo, FarmMob)
-            // Dragonlord of Evil (Termina Temple Merge, collector): Gold Voucher 25k x4, Termina Sigil x60, Void Aura x60.
-            && Solo("9414_TERMINA_SIGIL", () => !Need9414() || Has("Dragonlord of Evil") || Has("Termina Sigil", 60), () =>
-            {
-                SetClass(ClassType.Farm);
-                core.AddDrop("Termina Sigil");
-                core.RegisterQuests(9215);
-                while (!Bot.ShouldExit && !core.CheckInventory("Termina Sigil", 60))
-                {
-                    core.HuntMonster("terminatemple", "Termina Defender", "Defender Sparred With", 8, log: false);
-                    Bot.Wait.ForPickup("Termina Sigil");
-                }
-                core.CancelRegisteredQuests();
-            })
-            && RunGroupFarmStep("STEP3C_VDK_9414_VOID_AURA", ClassType.Boss,
-                () => !Need9414() || Has("Dragonlord of Evil") || Has("Void Aura", 60),
-                () =>
-                {
-                    if (!core.CheckInventory("Sepulchure's DoomKnight Armor"))
-                        NSoD.RetrieveVoidAuras(60);
-                    else
-                        NSoD.VoidAuras(60);
-                })
-            // The merge buys the Gold Vouchers itself (CoreAdvanced handles Gold Voucher requirements).
-            && Solo("9414_DRAGONLORD_OF_EVIL", () => !Need9414() || Has("Dragonlord of Evil"), () =>
-            {
-                SetClass(ClassType.Farm);
-                TTMerge.BuyAllMerge("Dragonlord of Evil");
-            })
-            // DoomTech DoomKnight: Gallaeon's Piece of Eight x8 (wiki), /doompirate (room limit 7, open all year).
-            && RunGroupFarmStep("STEP3C_VDK_9414_DOOMTECH", ClassType.Boss,
-                () => !Need9414() || Has("DoomTech DoomKnight"),
-                () => DPHMerge.BuyAllMerge("DoomTech DoomKnight"))
-            && TurnIn(9414)))
-            return false;
-
-        // 9419 Unleash Doom (QuestData: 1,000,000 of each mob item, 100,000 skulls).
-        return FarmMob("9419_INQUISITOR_BONES", Q(9419), 9419, "citadelruins", "Inquisitor Hobo", "Inquisitor Bones", 1000000)
-            && FarmMob("9419_REFINED_METAL", Q(9419), 9419, "deltavcore", "Pistol Guard", "Refined Metal", 1000000)
-            && FarmMob("9419_DRAGON_SKIN", Q(9419), 9419, "etherwardes", "Earth Dragon Warrior", "Dragon Skin", 1000000)
-            && Hunt("9419_PALADINSLAYER_SKULL", Q(9419), 9419, "necrocavern", "Chaos Vordred", "PaladinSlayer's Skull", 100000)
-            && TurnIn(9419)
-            && Solo("CLASS_BUY", HasVDK, () => core.BuyItem("terminatemple", 2343, "Verus DoomKnight"));
-    }
-
-    private delegate bool VDKFight(string step, string map, string helpMonster, Func<bool> done, Action work,
-        ClassType role = ClassType.Boss, Action? beforeHelp = null);
-    private delegate bool VDKHunt(string step, Func<bool> skip, int questId, string map, string monster, string item,
-        int quant, int updateQuest = 0);
-    private delegate bool VDKStep(string step, Func<bool> done, Action work);
-    private delegate bool VDKFarmMob(string step, Func<bool> skip, int questId, string map, string monster, string item,
-        int quant);
-
-    // SRoD.ShadowReaperOfDoom (LoC Xiang is done in Step 3A). mirrorportal 1 = Chaos Harpy (lv 46, 60k).
-    private bool RunVDKShadowReaperOfDoom(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
-        VDKFight fight, VDKStep solo)
-    {
-        bool Done() => !need9414() || has("ShadowReaper Of Doom", 1);
-        return fight("9414_SROD_MIRROR_TOKENS", "mirrorportal", "*", () => Done() || has("Mirror Realm Token", 300), () =>
-            {
-                core.AddDrop("Mirror Realm Token");
-                core.HuntMonsterMapID("mirrorportal", 1, "Mirror Realm Token", 300, isTemp: false);
-            })
-            && fight("9414_SROD_UNDEAD_ARTIX", "overworld", "Undead Artix", () => Done() || has("Undead Paladin Token", 1),
-                () =>
-                {
-                    core.AddDrop("Undead Paladin Token");
-                    core.KillMonster("overworld", "boss1", "Left", "Undead Artix", "Undead Paladin Token", isTemp: false);
-                })
-            && solo("9414_SROD_BUY", Done, () => core.BuyItem("overworld", 618, "ShadowReaper Of Doom", shopItemID: 1220));
-    }
-
-    // SepulchuresOriginalHelm.DoAll: with Sepulchure's DoomKnight Armor it is a plain buy; otherwise
-    // Gravelyn's DoomFire Token (5455-5461) + Lore's Champion Seal (Royal ShadowScythe Blade, 1M gold) -> 6555.
-    private bool RunVDKSepulchuresOriginalHelm(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
-        VDKFight fight, VDKStep solo)
-    {
-        bool HasHelm() => !need9414() || has("Sepulchure's Original Helm", 1);
-        bool HasSDKA() => core.CheckInventory("Sepulchure's DoomKnight Armor", toInv: false);
-        bool HasToken() => HasHelm() || core.CheckInventory(37033, 1, toInv: false);
-        bool TokenPartDone(string item) => HasToken() || HasSDKA() || core.CheckInventory(item, toInv: false);
-
-        void SubQuest(int questId, Action kill, string reward)
-        {
-            core.AddDrop(reward);
-            core.EnsureAccept(questId);
-            kill();
-            core.EnsureComplete(questId);
-            Bot.Wait.ForPickup(reward);
-        }
-
-        return solo("9414_SOH_SDKA_BUY", () => HasHelm() || !HasSDKA(),
-                () => core.BuyItem("shadowfall", 1642, "Sepulchure's Original Helm"))
-            // Prerequisite stories (Doomwood zombies 2093-2128, Mysterious Dungeon 5428-5451): easy bosses at 80.
-            && solo("9414_SOH_STORIES",
-                () => HasHelm() || HasSDKA()
-                    || (core.isCompletedBefore(2128, log: false) && core.isCompletedBefore(5451, log: false)),
-                () =>
-                {
-                    core.ChangeAlignment(Alignment.Evil);
-                    SetClass(ClassType.Solo);
-                    DWCore.AQWZombies();
-                    ToDCore.MysteriousDungeon();
-                    // CoreToD passes AutoCompleteQuest: false for 5446-5451; CoreStory.TryComplete ignores that flag
-                    // today and turns them in anyway. Turn them in here too so 5451 never depends on that.
-                    for (int quest = 5446; quest <= 5451; quest++)
-                    {
-                        if (core.isCompletedBefore(quest, log: false))
-                            continue;
-                        core.EnsureAccept(quest);
-                        core.EnsureComplete(quest);
-                    }
-                })
-            // Gravelyn's Blessing: 5455 with Necrotic Sword of Doom, else 5457 (Doom Overlord, necrodungeon 9, 666k HP).
-            && fight("9414_SOH_GRAVELYNS_BLESSING", "necrodungeon", "*", () => TokenPartDone("Gravelyn's Blessing"), () =>
-                {
-                    if (core.CheckInventory("Necrotic Sword of Doom"))
-                    {
-                        core.EnsureAccept(5461);
-                        core.ChainComplete(5455);
-                        Bot.Wait.ForPickup("Gravelyn's Blessing");
-                        return;
-                    }
-                    Farm.EvilREP(10);
-                    SubQuest(5457,
-                        () => core.HuntMonsterMapID("necrodungeon", 9, "Essence of the Doomlord", log: false),
-                        "Gravelyn's Blessing");
-                })
-            && fight("9414_SOH_DOOMED_MEMORIES", "swordhavenfalls", "*", () => TokenPartDone("Painful Memory Bubble"),
-                () => SubQuest(5458, () => core.KillMonster("swordhavenfalls", "r10", "Left", 1, "Doomed Memories"),
-                    "Painful Memory Bubble"))
-            && fight("9414_SOH_SEPULCHUROTH", "shadowstrike", "Sepulchuroth", () => TokenPartDone("Burning Passion Flame"),
-                () => SubQuest(5459,
-                    () => core.HuntMonster("shadowstrike", "Sepulchuroth", "Sepulchuroth's Undying Flame"),
-                    "Burning Passion Flame"))
-            && fight("9414_SOH_SHADOW_OF_THE_PAST", "shadowfall", "Shadow of the Past",
-                () => TokenPartDone("Father's Sorrowful Tear"),
-                () => SubQuest(5460, () => core.HuntMonster("shadowfall", "Shadow of the Past", "Father's Anger"),
-                    "Father's Sorrowful Tear"))
-            && fight("9414_SOH_EMPOWERED_ESSENCE", "shadowrealmpast", "*",
-                () => HasToken() || HasSDKA() || core.CheckInventory("Empowered Essence", 13, toInv: false),
-                () =>
-                {
-                    core.EnsureAccept(5461);
-                    core.AddDrop("Empowered Essence");
-                    core.KillMonster("shadowrealmpast", "Enter", "Spawn", "*", "Empowered Essence", 13, isTemp: false);
-                },
-                ClassType.Farm)
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_SOH_DOOMFIRE_TOKEN",
-                () => HasToken() || HasSDKA(),
-                () => HasToken() || HasSDKA(),
-                () =>
-                {
-                    UnbankIfOwned("Gravelyn's Blessing", "Painful Memory Bubble", "Empowered Essence",
-                        "Burning Passion Flame", "Father's Sorrowful Tear");
-                    SubQuest(5461, () => { }, "Gravelyn's DoomFire Token");
-                })
-            && solo("9414_SOH_ROYAL_SHADOWSCYTHE",
-                () => HasHelm() || HasSDKA() || core.CheckInventory("Lore's Champion Seal", toInv: false)
-                    || core.CheckInventory("Royal ShadowScythe Blade", toInv: false),
-                () =>
-                {
-                    SetClass(ClassType.Farm);
-                    Farm.Gold(1000000);
-                    Farm.EvilREP(10);
-                    core.BuyItem("shadowfall", 1639, "Royal ShadowScythe Blade", shopItemID: 26666);
-                })
-            && solo("9414_SOH_LORES_CHAMPION_SEAL",
-                () => HasHelm() || HasSDKA() || core.CheckInventory("Lore's Champion Seal", toInv: false),
-                () => core.BuyItem("shadowfall", 993, "Lore's Champion Seal"))
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_SOH_HELM",
-                HasHelm,
-                HasHelm,
-                () =>
-                {
-                    core.ChangeAlignment(Alignment.Evil);
-                    UnbankIfOwned("Gravelyn's DoomFire Token", "Lore's Champion Seal");
-                    core.AddDrop("Sepulchure's Original Helm");
-                    core.ChainComplete(6555);
-                    Bot.Wait.ForPickup("Sepulchure's Original Helm");
-                    core.SellItem("Royal ShadowScythe Blade");
-                });
-    }
-
-    // ArchDoomKnight.AMeansToAnEnd(HelmOnly) with its prerequisites 6795-6797.
-    private bool RunVDKArchDoomKnightHelm(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
-        VDKHunt hunt, VDKFight fight, VDKStep solo, VDKFarmMob farmMob)
-    {
-        bool HasHelm() => !need9414() || has("Arch DoomKnight Helm", 1);
-        bool QuestOrHelm(int questId) => HasHelm() || core.isCompletedBefore(questId, log: false);
-
-        return solo("9414_ADK_6795_GATHERING_POWER", () => QuestOrHelm(6795), () => ADKCore.GatheringPower())
-            && fight("9414_ADK_6796_DEATH", "shadowattack", "Death", () => QuestOrHelm(6796), () =>
-            {
-                core.AddDrop("Death's Power", "Souls of the Dead", "Arch DoomKnight Cape Sword", "Arch DoomKnight Polearm");
-                core.EnsureAccept(6796);
-                core.KillMonster("shadowattack", "Boss", "Left", "Death", "Death's Power", 1, isTemp: false);
-                core.KillMonster("shadowattack", "Boss", "Left", "Death", "Souls of the Dead", 400, isTemp: false);
-                core.EnsureComplete(6796);
-            })
-            // 6797 Chaotic Lords: 13 LoC lords + Drakath, all story bosses the Army beat long ago: group farm.
-            && RunGroupFarmStep("STEP3C_VDK_9414_ADK_6797_CHAOTIC_LORDS", ClassType.Boss, () => QuestOrHelm(6797),
-                () => ADKCore.ChaoticLords())
-            && farmMob("9414_ADK_DARKNESS_GEM", HasHelm, 6798, "shadowfallwar", "Skeletal Fire Mage",
-                "Ultimate Darkness Gem", 50)
-            && solo("9414_ADK_UNDEAD_ENERGY", () => HasHelm() || core.CheckInventory("Undead Energy", 2000, toInv: false),
-                () =>
-                {
-                    SetClass(ClassType.Farm);
-                    core.EnsureAccept(6798);
-                    Farm.BattleUnderB("Undead Energy", 2000);
-                })
-            && hunt("9414_ADK_ULTRA_VORDRED", HasHelm, 6798, "epicvordred", "Ultra Vordred", "(Necro) Scroll of Dark Arts", 2)
-            && hunt("9414_ADK_ULTRA_SEPULCHURE", HasHelm, 6798, "sepulchurebattle", "ULTRA Sepulchure", "Doom Heart", 1)
-            && hunt("9414_ADK_DARK_SEPULCHURE", HasHelm, 6798, "sepulchure", "Dark Sepulchure", "Dread Knight Cleaver", 1)
-            && hunt("9414_ADK_REAPER", HasHelm, 6798, "thevoid", "Reaper", "Reaper's Soul", 1)
-            && hunt("9414_ADK_DESOLICH", HasHelm, 6798, "Desolich", "Desolich", "Desolich's Undead Eye", 2)
-            // Choice reward: ask for the Helm (47838) explicitly instead of the default pick.
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_ADK_6798_HELM", HasHelm, HasHelm, () =>
-            {
-                Quest? data = TryLoadQuest(6798);
-                if (data?.Requirements != null)
-                    UnbankIfOwned(data.Requirements.Select(r => r.Name).ToArray());
-                core.AddDrop("Arch DoomKnight Helm");
-                core.EnsureAccept(6798);
-                core.EnsureComplete(6798, 47838);
-                Bot.Wait.ForPickup("Arch DoomKnight Helm");
-            });
-    }
-
-    // Voice in the Sea (/seavoice): CoreAOR.FightVoiceInTheSea's mechanic, shared by the farming accounts and the
-    // helpers (user, 2026-12-01: replicate it in the helper). On "You will not resist!" every account pauses its
-    // skills and uses skill 5 (the Vigil item) until it has the Vigil aura. Reusable for other packet mechanics.
-    // isTemp + turnIn: story fight (9348 "Voice in the Sea Defeated" is a temp item turned in right away).
-    // registerQuest: repeatable quest auto turned in while farming (9349 Dry Spell -> Bioluminessence).
-    private bool RunVoiceInTheSeaStep(CoreBots core, string objectiveName, int questId, string item, int quant,
-        Func<bool> done, bool isTemp = false, bool turnIn = false, bool registerQuest = false)
-    {
-        _seaVoiceCapeChecked = false;
-        Bot.Flash.FlashCall += SeaVoiceVigilListener;
-        try
-        {
-            return RunCoordinatedCombatStep(objectiveName, done, done, "*", ClassType.Boss,
-                () =>
-                {
-                    if (done())
-                        return;
-                    PrepareVigilForSeaVoice(core);
-                    if (registerQuest)
-                    {
-                        // Keep the quest's non-temp requirements (e.g. Algal Bloom) so the auto turn-in can happen.
-                        Quest? data = TryLoadQuest(questId);
-                        if (data?.Requirements != null)
-                            core.AddDrop(data.Requirements.Where(r => !r.Temp).Select(r => r.Name).ToArray());
-                        core.RegisterQuests(questId);
-                    }
-                    else
-                        core.EnsureAccept(questId);
-                    if (!isTemp)
-                        core.AddDrop(item);
-                    try
-                    {
-                        core.KillMonster("seavoice", "r2", "Left", "*", item, quant, isTemp: isTemp);
-                    }
-                    finally
-                    {
-                        if (registerQuest)
-                            core.CancelRegisteredQuests();
-                    }
-                    if (turnIn)
-                        core.EnsureComplete(questId);
-                },
-                targetMap: "seavoice",
-                beforeHelp: () => PrepareVigilForSeaVoice(core));
-        }
-        finally
-        {
-            Bot.Flash.FlashCall -= SeaVoiceVigilListener;
-            _seaVoiceCapeChecked = false;
-        }
-    }
-
-    private bool _seaVoiceCapeChecked;
-    private int _seaVoiceVigilRunning;
-
-    private void PrepareVigilForSeaVoice(CoreBots core)
-    {
-        // Vainglory compounds Voice in the Sea's healing reduction (CoreAOR): strip it once per objective.
-        if (!_seaVoiceCapeChecked)
-        {
-            _seaVoiceCapeChecked = true;
-            InventoryItem? cape = Bot.Inventory.Items.Find(i => i.Equipped && i.Category == ItemCategory.Cape
-                && i.EnhancementPatternID == (int)CapeSpecial.Vainglory);
-            if (cape != null)
-                Adv.EnhanceItem(cape.Name, EnhancementType.Lucky, CapeSpecial.None, HelmSpecial.None, WeaponSpecial.None,
-                    logging: false, bypassDisableAutoEnhance: true);
-        }
-
-        if (Bot.Inventory.IsEquipped("Vigil"))
-            return;
-        if (!core.CheckInventory("Vigil", 10))
-            Adv.BuyItem("seavoice", 2320, "Vigil", 1000, 12023);
-        core.Equip("Vigil");
-        if (!Bot.Inventory.IsEquipped("Vigil"))
-            core.Logger("Voice in the Sea: Vigil could not be equipped.");
-    }
-
-    private void SeaVoiceVigilListener(string name, object[] args)
-    {
-        try
-        {
-            if (name != "pext" || args.Length == 0)
-                return;
-            string rawPacket = args[0]?.ToString() ?? string.Empty;
-            if (rawPacket.IndexOf("You will not resist!", StringComparison.OrdinalIgnoreCase) < 0)
-                return;
-            if (System.Threading.Interlocked.Exchange(ref _seaVoiceVigilRunning, 1) == 1)
-                return;
-
-            Bot.Skills.Pause();
-            CoreBots.Instance.Logger("Voice in the Sea: charge detected, using Vigil.");
-            System.Threading.Tasks.Task.Run(() =>
-            {
-                try
-                {
-                    // Official loop has no timeout; 10s keeps a missed aura from freezing the skills for good.
-                    DateTime until = DateTime.Now.AddSeconds(10);
-                    while (!Bot.ShouldExit && Bot.Player.Alive && !Bot.Self.HasActiveAura("Vigil") && DateTime.Now < until)
-                    {
-                        if (Bot.Skills.CanUseSkill(5))
-                            Bot.Skills.UseSkill(5);
-                        System.Threading.Thread.Sleep(50);
-                    }
-                }
-                finally
-                {
-                    Bot.Skills.Resume();
-                    System.Threading.Interlocked.Exchange(ref _seaVoiceVigilRunning, 0);
-                }
-            });
-        }
-        catch { }
-    }
-    #endregion Step 3C: Verus DoomKnight chain (coordinated)
 
     #region Step 3C: Age of Ruin story (coordinated)
     // CoreAOR.DoAll (+ its SoW.ManaCradle prerequisite) as synced Army steps, quest by quest, transcribed from the
@@ -16236,6 +15609,568 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 3C: Age of Ruin story
 
+    private bool RunStep3CVerusDoomKnight()
+    {
+        CoreBots core = CoreBots.Instance;
+        bool HasVDK() => core.CheckInventory("Verus DoomKnight", 1, toInv: false);
+
+        if (
+            !RunCooperativeObjective(
+                "STEP3C_VDK_EVIL_REP_10",
+                () => HasVDK() || Farm.FactionRank("Evil") >= 10,
+                () =>
+                {
+                    if (HasVDK() || Farm.FactionRank("Evil") >= 10)
+                        return;
+
+                    PrepareCombatLoadoutForArmy(ClassType.Farm);
+                    Farm.EvilREP(10);
+                },
+                (targetPlayerNumber, targetPlayerName) =>
+                {
+                    Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
+                },
+                prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Farm)
+            )
+            || !RunStep3CVDKChain(core, HasVDK)
+        )
+            return false;
+
+        return RankUpClassTogether("STEP3C_VDK_RANK_10", "Verus DoomKnight");
+    }
+
+    #region Step 3C: Verus DoomKnight chain (coordinated)
+    // VerusDoomKnightClass.GetClass split into Army steps (user, 2026-12-01). QuestData.json: every requirement is
+    // permanent and stacks to the amount asked, so each item is its own step and each quest is turned in together.
+    // Bosses: Army composition, together. Mob farms, gold and shop buys: each account, helpers join.
+    // Old story bosses (Doomwood zombies, Mysterious Dungeon, ADK's LoC lords) are trivial at level 80, so those
+    // official chains run per account (user rule: solo only for mundane work or really easy bosses).
+    private bool RunStep3CVDKChain(CoreBots core, Func<bool> HasVDK)
+    {
+        bool QuestDone(int questId) => HasVDK() || core.isCompletedBefore(questId, log: false);
+        bool Has(string item, int quant = 1) => HasVDK() || core.CheckInventory(item, quant, toInv: false);
+        bool Need9414() => !QuestDone(9414);
+
+        if (Army.AllPlayersSatisfy("STEP3C_VDK_ALL_DONE", HasVDK))
+            return !Bot.ShouldExit;
+
+        bool Fight(string step, string map, string helpMonster, Func<bool> done, Action work,
+            ClassType role = ClassType.Boss, Action? beforeHelp = null) =>
+            RunCoordinatedCombatStep($"STEP3C_VDK_{step}", done, done, helpMonster, role,
+                () =>
+                {
+                    if (!done())
+                        work();
+                },
+                targetMap: map, beforeHelp: beforeHelp);
+
+        // Boss drop for questId (accepted first; updateQuest replays the official Bot.Quests.UpdateQuest).
+        bool Hunt(string step, Func<bool> skip, int questId, string map, string monster, string item, int quant,
+            int updateQuest = 0) =>
+            Fight(step, map, monster, () => skip() || Has(item, quant), () =>
+            {
+                if (updateQuest > 0)
+                    Bot.Quests.UpdateQuest(updateQuest);
+                core.EnsureAccept(questId);
+                core.AddDrop(item);
+                core.HuntMonster(map, monster, item, quant, isTemp: false);
+            });
+
+        // Same, for the official HuntMonsterMapID calls (monster names from the SkuaSim collector in comments).
+        bool HuntId(string step, Func<bool> skip, int questId, string map, int monsterMapId, string item, int quant,
+            Action? before = null) =>
+            Fight(step, map, "*", () => skip() || Has(item, quant), () =>
+            {
+                before?.Invoke();
+                core.EnsureAccept(questId);
+                core.AddDrop(item);
+                core.HuntMonsterMapID(map, monsterMapId, item, quant, isTemp: false);
+            });
+
+        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_VDK_{step}", done, work);
+
+        bool FarmMob(string step, Func<bool> skip, int questId, string map, string monster, string item, int quant) =>
+            Solo(step, () => skip() || Has(item, quant), () =>
+            {
+                SetClass(ClassType.Farm);
+                core.EnsureAccept(questId);
+                core.AddDrop(item);
+                core.HuntMonster(map, monster, item, quant, isTemp: false);
+            });
+
+        bool TurnIn(int questId, int rewardId = -1, Func<bool>? done = null) =>
+            RunCoordinatedTurnInStep($"STEP3C_VDK_{questId}_TURNIN",
+                done ?? (() => QuestDone(questId)),
+                done ?? (() => QuestDone(questId)),
+                () =>
+                {
+                    Quest? data = TryLoadQuest(questId);
+                    if (data?.Requirements != null)
+                        UnbankIfOwned(data.Requirements.Select(r => r.Name).ToArray());
+                    core.EnsureAccept(questId);
+                    core.EnsureComplete(questId, rewardId);
+                    Bot.Wait.ForPickup("*");
+                });
+
+        Func<bool> Q(int questId) => () => QuestDone(questId);
+
+        bool Level80 = Solo("LEVEL_80", () => HasVDK() || Bot.Player.Level >= 80, () =>
+        {
+            EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
+            SetClass(ClassType.Farm);
+            Farm.Experience(80);
+            EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
+        });
+        if (!Level80)
+            return false;
+
+        // 9411 Body, Soul and Domination.
+        if (!(Hunt("9411_FEARS_BONES", Q(9411), 9411, "underrealm", "Fear", "Fear's Bones", 13)
+            && Hunt("9411_GRAY_MATTER", Q(9411), 9411, "brainmeat", "Brain Matter", "Gray Matter", 13)
+            && Hunt("9411_TITANIC_SPINE", Q(9411), 9411, "titanattack", "Titanic DoomKnight", "Titanic Spine", 13,
+                updateQuest: 8777)
+            && HuntId("9411_DK_PLATING", Q(9411), 9411, "valleyofdoom", 25, "Doom Knight Plating", 13)
+            && TurnIn(9411)))
+            return false;
+
+        // 9412 Of the Same Cloak. necrodungeon 47 = Dracolich Head 4, stonewooddeep 16 = Sir Kut.
+        if (!(HuntId("9412_MASK_OF_THE_SKULLS", Q(9412), 9412, "necrodungeon", 47, "The Mask of the Skulls", 1)
+            && Hunt("9412_WORSHIPPER_BLADE", Q(9412), 9412, "lumafortress", "Corrupted Luma",
+                "Doom Worshipper's Blade of Doom", 1)
+            && Hunt("9412_SHADOWCLOAK", Q(9412), 9412, "innershadows", "Krahen", "Empress' ShadowCloak", 1)
+            && Hunt("9412_CYBERNETIC_BLADE", Q(9412), 9412, "techfortress", "MechaVortrix", "Cybernetic Doom Blade", 1,
+                updateQuest: 7646)
+            && HuntId("9412_ASHERION_ARMOR", Q(9412), 9412, "stonewooddeep", 16, "Asherion Armor", 1, () =>
+            {
+                core.GhostItem(55823, "Kyger", 1, false, ItemCategory.Pet, "Time for training!", 1);
+                Bot.Quests.UpdateQuest(7650);
+            })
+            && TurnIn(9412)))
+            return false;
+
+        // 9413 Refracted Light.
+        if (!(FarmMob("9413_SHADOWFLAME_SPIKE", Q(9413), 9413, "brightshadow", "Shadowflame Paladin", "Shadowflame Spike", 150)
+            && FarmMob("9413_LIGHT_FIEND_HORN", Q(9413), 9413, "fiendshard", "Paladin Fiend", "Light Fiend Horn", 150)
+            && FarmMob("9413_SOUL_GLOW", Q(9413), 9413, "legionarena", "Dark Legion Paladin", "Underworld Soul Glow", 50)
+            && Hunt("9413_GOLD_HAMMER_CHIP", Q(9413), 9413, "noxustower", "General Goldhammer", "Gold Hammer Chip", 1)
+            && Hunt("9413_SHIMMERING_TENTACLE", Q(9413), 9413, "chaoslab", "Chaos Artix", "Shimmering Tentacle", 20)
+            && TurnIn(9413)))
+            return false;
+
+        // 9417 Life Carve (official replays UpdateQuest(3773) before accepting). wanders 46 = Sek-Duat.
+        if (!(HuntId("9417_TRACE_OF_LIGHT", Q(9417), 9417, "wanders", 46, "Trace of Light", 8,
+                () => Bot.Quests.UpdateQuest(3773))
+            && Hunt("9417_TRACE_OF_DARK", Q(9417), 9417, "lightguardwar", "Extreme Noxus", "Trace of Dark", 8, 3773)
+            && Hunt("9417_TRACE_OF_WIND", Q(9417), 9417, "eternalchaos", "Bandit Drakath", "Trace of Wind", 8, 3773)
+            && Hunt("9417_TRACE_OF_EARTH", Q(9417), 9417, "quibblehunt", "Entropy Dragon", "Trace of Earth", 8, 3773)
+            && Hunt("9417_TRACE_OF_ENERGY", Q(9417), 9417, "crashsite", "ProtoSartorium", "Trace of Energy", 8, 3773)
+            && Hunt("9417_TRACE_OF_ICE", Q(9417), 9417, "northlands", "Aisha's Drake", "Trace of Ice", 8, 3773)
+            && Hunt("9417_TRACE_OF_WATER", Q(9417), 9417, "deepchaos", "Kathool", "Trace of Water", 8, 3773)
+            && Hunt("9417_TRACE_OF_FIRE", Q(9417), 9417, "drakonnan", "Ultra Drakonnan", "Trace of Fire", 8, 3773)
+            && Hunt("9417_TRACE_OF_BACON", Q(9417), 9417, "battlefowl", "Zeuster Projection", "Trace of Bacon", 1, 3773)
+            && TurnIn(9417)))
+            return false;
+
+        // 9416 Soul Fracture.
+        if (!(Hunt("9416_SOUL_OF_ALTEON", Q(9416), 9416, "ultraalteon", "Ultra Chaos Alteon", "Soul of Alteon", 40)
+            && Hunt("9416_SOUL_OF_DETHRIX", Q(9416), 9416, "ebondungeon", "Dethrix", "Soul of Dethrix", 40)
+            && Hunt("9416_SOUL_OF_SEPULCHUROTH", Q(9416), 9416, "shadowstrike", "Sepulchuroth", "Soul of Sepulchuroth", 40)
+            && Hunt("9416_SOUL_OF_DRAKATH", Q(9416), 9416, "ultradrakath", "Champion of Chaos", "Soul of Drakath", 40)
+            && Hunt("9416_SOUL_OF_GRAVELYN", Q(9416), 9416, "ebilcorphq", "Gravelyn", "Soul of Gravelyn", 40)
+            && Hunt("9416_SOUL_OF_DOOM", Q(9416), 9416, "shadowvoid", "Fragment of Doom", "Soul of Doom", 40)
+            && TurnIn(9416)))
+            return false;
+
+        // 9418 Doom Spikes.
+        if (!(Fight("9418_DOOMKITTEN_MOLAR", "doomkitten", "*", () => QuestDone(9418) || Has("Doomkitten's Molar", 20),
+                () =>
+                {
+                    core.EnsureAccept(9418);
+                    KillDoomKittenForArmy("Doomkitten's Molar", 20, isTemp: false);
+                })
+            // /infernalarena is a strict 1-player map: each account alone with the solo-map class (ArchPaladin).
+            // InfernalArenaLW (released; user 2026-12-03): custom Deadly Duo fight, as the official VDK uses.
+            && RunSubgroupCooperativeObjective(1, "STEP3C_VDK_9418_DEADLY_DUO",
+                () => QuestDone(9418) || Has("Deadly Duo's Decayed Denture", 10),
+                () =>
+                {
+                    if (QuestDone(9418) || Has("Deadly Duo's Decayed Denture", 10))
+                        return;
+                    PrepareCombatLoadoutForArmy(ClassType.Solo, "infernalarena", singlePlayerMap: true);
+                    core.EnsureAccept(9418);
+                    core.AddDrop("Deadly Duo's Decayed Denture");
+                    InfernalLW.FarmDeadlyDuo("Deadly Duo's Decayed Denture", 10);
+                },
+                (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
+                maxWorkAttempts: 3)
+            && RunVoiceInTheSeaStep(core, "STEP3C_VDK_9418_MAW_OF_THE_SEA", 9418, "Maw of the Sea", 10,
+                () => QuestDone(9418) || Has("Maw of the Sea", 10))
+            && Solo("9418_XYFRAG_NERFKITTEN",
+                () => QuestDone(9418) || (Has("Xyfrag's Slimy Tooth", 5) && Has("Nerfkitten's Fang", 3)),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    int energyNeeded = 0;
+                    if (!core.CheckInventory("Xyfrag's Slimy Tooth", 5))
+                        energyNeeded += 250;
+                    if (!core.CheckInventory("Nerfkitten's Fang", 3))
+                        energyNeeded += 150;
+                    if (energyNeeded > 0)
+                        core.HuntMonster("thevoid", "Ninja", "Void Energy", energyNeeded, isTemp: false);
+                    Adv.BuyItem("thevoid", 1406, "Xyfrag's Slimy Tooth", 5);
+                    Adv.BuyItem("thevoid", 1406, "Nerfkitten's Fang", 3);
+                })
+            && TurnIn(9418)))
+            return false;
+
+        // 9414 Necrotic Blade: five items, each an official sub-chain split below.
+        if (!(RunVDKShadowReaperOfDoom(core, Need9414, Has, Fight, Solo)
+            && RunVDKSepulchuresOriginalHelm(core, Need9414, Has, Fight, Solo)
+            && RunVDKArchDoomKnightHelm(core, Need9414, Has, Hunt, Fight, Solo, FarmMob)
+            // Dragonlord of Evil (Termina Temple Merge, collector): Gold Voucher 25k x4, Termina Sigil x60, Void Aura x60.
+            && Solo("9414_TERMINA_SIGIL", () => !Need9414() || Has("Dragonlord of Evil") || Has("Termina Sigil", 60), () =>
+            {
+                SetClass(ClassType.Farm);
+                core.AddDrop("Termina Sigil");
+                core.RegisterQuests(9215);
+                while (!Bot.ShouldExit && !core.CheckInventory("Termina Sigil", 60))
+                {
+                    core.HuntMonster("terminatemple", "Termina Defender", "Defender Sparred With", 8, log: false);
+                    Bot.Wait.ForPickup("Termina Sigil");
+                }
+                core.CancelRegisteredQuests();
+            })
+            && RunGroupFarmStep("STEP3C_VDK_9414_VOID_AURA", ClassType.Boss,
+                () => !Need9414() || Has("Dragonlord of Evil") || Has("Void Aura", 60),
+                () =>
+                {
+                    if (!core.CheckInventory("Sepulchure's DoomKnight Armor"))
+                        NSoD.RetrieveVoidAuras(60);
+                    else
+                        NSoD.VoidAuras(60);
+                })
+            // The merge buys the Gold Vouchers itself (CoreAdvanced handles Gold Voucher requirements).
+            && Solo("9414_DRAGONLORD_OF_EVIL", () => !Need9414() || Has("Dragonlord of Evil"), () =>
+            {
+                SetClass(ClassType.Farm);
+                TTMerge.BuyAllMerge("Dragonlord of Evil");
+            })
+            // DoomTech DoomKnight: Gallaeon's Piece of Eight x8 (wiki), /doompirate (room limit 7, open all year).
+            && RunGroupFarmStep("STEP3C_VDK_9414_DOOMTECH", ClassType.Boss,
+                () => !Need9414() || Has("DoomTech DoomKnight"),
+                () => DPHMerge.BuyAllMerge("DoomTech DoomKnight"))
+            && TurnIn(9414)))
+            return false;
+
+        // 9419 Unleash Doom (QuestData: 1,000,000 of each mob item, 100,000 skulls).
+        return FarmMob("9419_INQUISITOR_BONES", Q(9419), 9419, "citadelruins", "Inquisitor Hobo", "Inquisitor Bones", 1000000)
+            && FarmMob("9419_REFINED_METAL", Q(9419), 9419, "deltavcore", "Pistol Guard", "Refined Metal", 1000000)
+            && FarmMob("9419_DRAGON_SKIN", Q(9419), 9419, "etherwardes", "Earth Dragon Warrior", "Dragon Skin", 1000000)
+            && Hunt("9419_PALADINSLAYER_SKULL", Q(9419), 9419, "necrocavern", "Chaos Vordred", "PaladinSlayer's Skull", 100000)
+            && TurnIn(9419)
+            && Solo("CLASS_BUY", HasVDK, () => core.BuyItem("terminatemple", 2343, "Verus DoomKnight"));
+    }
+
+    private delegate bool VDKFight(string step, string map, string helpMonster, Func<bool> done, Action work,
+        ClassType role = ClassType.Boss, Action? beforeHelp = null);
+    private delegate bool VDKHunt(string step, Func<bool> skip, int questId, string map, string monster, string item,
+        int quant, int updateQuest = 0);
+    private delegate bool VDKStep(string step, Func<bool> done, Action work);
+    private delegate bool VDKFarmMob(string step, Func<bool> skip, int questId, string map, string monster, string item,
+        int quant);
+
+    // SRoD.ShadowReaperOfDoom (LoC Xiang is done in Step 3A). mirrorportal 1 = Chaos Harpy (lv 46, 60k).
+    private bool RunVDKShadowReaperOfDoom(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
+        VDKFight fight, VDKStep solo)
+    {
+        bool Done() => !need9414() || has("ShadowReaper Of Doom", 1);
+        return fight("9414_SROD_MIRROR_TOKENS", "mirrorportal", "*", () => Done() || has("Mirror Realm Token", 300), () =>
+            {
+                core.AddDrop("Mirror Realm Token");
+                core.HuntMonsterMapID("mirrorportal", 1, "Mirror Realm Token", 300, isTemp: false);
+            })
+            && fight("9414_SROD_UNDEAD_ARTIX", "overworld", "Undead Artix", () => Done() || has("Undead Paladin Token", 1),
+                () =>
+                {
+                    core.AddDrop("Undead Paladin Token");
+                    core.KillMonster("overworld", "boss1", "Left", "Undead Artix", "Undead Paladin Token", isTemp: false);
+                })
+            && solo("9414_SROD_BUY", Done, () => core.BuyItem("overworld", 618, "ShadowReaper Of Doom", shopItemID: 1220));
+    }
+
+    // SepulchuresOriginalHelm.DoAll: with Sepulchure's DoomKnight Armor it is a plain buy; otherwise
+    // Gravelyn's DoomFire Token (5455-5461) + Lore's Champion Seal (Royal ShadowScythe Blade, 1M gold) -> 6555.
+    private bool RunVDKSepulchuresOriginalHelm(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
+        VDKFight fight, VDKStep solo)
+    {
+        bool HasHelm() => !need9414() || has("Sepulchure's Original Helm", 1);
+        bool HasSDKA() => core.CheckInventory("Sepulchure's DoomKnight Armor", toInv: false);
+        bool HasToken() => HasHelm() || core.CheckInventory(37033, 1, toInv: false);
+        bool TokenPartDone(string item) => HasToken() || HasSDKA() || core.CheckInventory(item, toInv: false);
+
+        void SubQuest(int questId, Action kill, string reward)
+        {
+            core.AddDrop(reward);
+            core.EnsureAccept(questId);
+            kill();
+            core.EnsureComplete(questId);
+            Bot.Wait.ForPickup(reward);
+        }
+
+        return solo("9414_SOH_SDKA_BUY", () => HasHelm() || !HasSDKA(),
+                () => core.BuyItem("shadowfall", 1642, "Sepulchure's Original Helm"))
+            // Prerequisite stories (Doomwood zombies 2093-2128, Mysterious Dungeon 5428-5451): easy bosses at 80.
+            && solo("9414_SOH_STORIES",
+                () => HasHelm() || HasSDKA()
+                    || (core.isCompletedBefore(2128, log: false) && core.isCompletedBefore(5451, log: false)),
+                () =>
+                {
+                    core.ChangeAlignment(Alignment.Evil);
+                    SetClass(ClassType.Solo);
+                    DWCore.AQWZombies();
+                    ToDCore.MysteriousDungeon();
+                    // CoreToD passes AutoCompleteQuest: false for 5446-5451; CoreStory.TryComplete ignores that flag
+                    // today and turns them in anyway. Turn them in here too so 5451 never depends on that.
+                    for (int quest = 5446; quest <= 5451; quest++)
+                    {
+                        if (core.isCompletedBefore(quest, log: false))
+                            continue;
+                        core.EnsureAccept(quest);
+                        core.EnsureComplete(quest);
+                    }
+                })
+            // Gravelyn's Blessing: 5455 with Necrotic Sword of Doom, else 5457 (Doom Overlord, necrodungeon 9, 666k HP).
+            && fight("9414_SOH_GRAVELYNS_BLESSING", "necrodungeon", "*", () => TokenPartDone("Gravelyn's Blessing"), () =>
+                {
+                    if (core.CheckInventory("Necrotic Sword of Doom"))
+                    {
+                        core.EnsureAccept(5461);
+                        core.ChainComplete(5455);
+                        Bot.Wait.ForPickup("Gravelyn's Blessing");
+                        return;
+                    }
+                    Farm.EvilREP(10);
+                    SubQuest(5457,
+                        () => core.HuntMonsterMapID("necrodungeon", 9, "Essence of the Doomlord", log: false),
+                        "Gravelyn's Blessing");
+                })
+            && fight("9414_SOH_DOOMED_MEMORIES", "swordhavenfalls", "*", () => TokenPartDone("Painful Memory Bubble"),
+                () => SubQuest(5458, () => core.KillMonster("swordhavenfalls", "r10", "Left", 1, "Doomed Memories"),
+                    "Painful Memory Bubble"))
+            && fight("9414_SOH_SEPULCHUROTH", "shadowstrike", "Sepulchuroth", () => TokenPartDone("Burning Passion Flame"),
+                () => SubQuest(5459,
+                    () => core.HuntMonster("shadowstrike", "Sepulchuroth", "Sepulchuroth's Undying Flame"),
+                    "Burning Passion Flame"))
+            && fight("9414_SOH_SHADOW_OF_THE_PAST", "shadowfall", "Shadow of the Past",
+                () => TokenPartDone("Father's Sorrowful Tear"),
+                () => SubQuest(5460, () => core.HuntMonster("shadowfall", "Shadow of the Past", "Father's Anger"),
+                    "Father's Sorrowful Tear"))
+            && fight("9414_SOH_EMPOWERED_ESSENCE", "shadowrealmpast", "*",
+                () => HasToken() || HasSDKA() || core.CheckInventory("Empowered Essence", 13, toInv: false),
+                () =>
+                {
+                    core.EnsureAccept(5461);
+                    core.AddDrop("Empowered Essence");
+                    core.KillMonster("shadowrealmpast", "Enter", "Spawn", "*", "Empowered Essence", 13, isTemp: false);
+                },
+                ClassType.Farm)
+            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_SOH_DOOMFIRE_TOKEN",
+                () => HasToken() || HasSDKA(),
+                () => HasToken() || HasSDKA(),
+                () =>
+                {
+                    UnbankIfOwned("Gravelyn's Blessing", "Painful Memory Bubble", "Empowered Essence",
+                        "Burning Passion Flame", "Father's Sorrowful Tear");
+                    SubQuest(5461, () => { }, "Gravelyn's DoomFire Token");
+                })
+            && solo("9414_SOH_ROYAL_SHADOWSCYTHE",
+                () => HasHelm() || HasSDKA() || core.CheckInventory("Lore's Champion Seal", toInv: false)
+                    || core.CheckInventory("Royal ShadowScythe Blade", toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    Farm.Gold(1000000);
+                    Farm.EvilREP(10);
+                    core.BuyItem("shadowfall", 1639, "Royal ShadowScythe Blade", shopItemID: 26666);
+                })
+            && solo("9414_SOH_LORES_CHAMPION_SEAL",
+                () => HasHelm() || HasSDKA() || core.CheckInventory("Lore's Champion Seal", toInv: false),
+                () => core.BuyItem("shadowfall", 993, "Lore's Champion Seal"))
+            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_SOH_HELM",
+                HasHelm,
+                HasHelm,
+                () =>
+                {
+                    core.ChangeAlignment(Alignment.Evil);
+                    UnbankIfOwned("Gravelyn's DoomFire Token", "Lore's Champion Seal");
+                    core.AddDrop("Sepulchure's Original Helm");
+                    core.ChainComplete(6555);
+                    Bot.Wait.ForPickup("Sepulchure's Original Helm");
+                    core.SellItem("Royal ShadowScythe Blade");
+                });
+    }
+
+    // ArchDoomKnight.AMeansToAnEnd(HelmOnly) with its prerequisites 6795-6797.
+    private bool RunVDKArchDoomKnightHelm(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
+        VDKHunt hunt, VDKFight fight, VDKStep solo, VDKFarmMob farmMob)
+    {
+        bool HasHelm() => !need9414() || has("Arch DoomKnight Helm", 1);
+        bool QuestOrHelm(int questId) => HasHelm() || core.isCompletedBefore(questId, log: false);
+
+        return solo("9414_ADK_6795_GATHERING_POWER", () => QuestOrHelm(6795), () => ADKCore.GatheringPower())
+            && fight("9414_ADK_6796_DEATH", "shadowattack", "Death", () => QuestOrHelm(6796), () =>
+            {
+                core.AddDrop("Death's Power", "Souls of the Dead", "Arch DoomKnight Cape Sword", "Arch DoomKnight Polearm");
+                core.EnsureAccept(6796);
+                core.KillMonster("shadowattack", "Boss", "Left", "Death", "Death's Power", 1, isTemp: false);
+                core.KillMonster("shadowattack", "Boss", "Left", "Death", "Souls of the Dead", 400, isTemp: false);
+                core.EnsureComplete(6796);
+            })
+            // 6797 Chaotic Lords: 13 LoC lords + Drakath, all story bosses the Army beat long ago: group farm.
+            && RunGroupFarmStep("STEP3C_VDK_9414_ADK_6797_CHAOTIC_LORDS", ClassType.Boss, () => QuestOrHelm(6797),
+                () => ADKCore.ChaoticLords())
+            && farmMob("9414_ADK_DARKNESS_GEM", HasHelm, 6798, "shadowfallwar", "Skeletal Fire Mage",
+                "Ultimate Darkness Gem", 50)
+            && solo("9414_ADK_UNDEAD_ENERGY", () => HasHelm() || core.CheckInventory("Undead Energy", 2000, toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    core.EnsureAccept(6798);
+                    Farm.BattleUnderB("Undead Energy", 2000);
+                })
+            && hunt("9414_ADK_ULTRA_VORDRED", HasHelm, 6798, "epicvordred", "Ultra Vordred", "(Necro) Scroll of Dark Arts", 2)
+            && hunt("9414_ADK_ULTRA_SEPULCHURE", HasHelm, 6798, "sepulchurebattle", "ULTRA Sepulchure", "Doom Heart", 1)
+            && hunt("9414_ADK_DARK_SEPULCHURE", HasHelm, 6798, "sepulchure", "Dark Sepulchure", "Dread Knight Cleaver", 1)
+            && hunt("9414_ADK_REAPER", HasHelm, 6798, "thevoid", "Reaper", "Reaper's Soul", 1)
+            && hunt("9414_ADK_DESOLICH", HasHelm, 6798, "Desolich", "Desolich", "Desolich's Undead Eye", 2)
+            // Choice reward: ask for the Helm (47838) explicitly instead of the default pick.
+            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_ADK_6798_HELM", HasHelm, HasHelm, () =>
+            {
+                Quest? data = TryLoadQuest(6798);
+                if (data?.Requirements != null)
+                    UnbankIfOwned(data.Requirements.Select(r => r.Name).ToArray());
+                core.AddDrop("Arch DoomKnight Helm");
+                core.EnsureAccept(6798);
+                core.EnsureComplete(6798, 47838);
+                Bot.Wait.ForPickup("Arch DoomKnight Helm");
+            });
+    }
+
+    // Voice in the Sea (/seavoice): CoreAOR.FightVoiceInTheSea's mechanic, shared by the farming accounts and the
+    // helpers (user, 2026-12-01: replicate it in the helper). On "You will not resist!" every account pauses its
+    // skills and uses skill 5 (the Vigil item) until it has the Vigil aura. Reusable for other packet mechanics.
+    // isTemp + turnIn: story fight (9348 "Voice in the Sea Defeated" is a temp item turned in right away).
+    // registerQuest: repeatable quest auto turned in while farming (9349 Dry Spell -> Bioluminessence).
+    private bool RunVoiceInTheSeaStep(CoreBots core, string objectiveName, int questId, string item, int quant,
+        Func<bool> done, bool isTemp = false, bool turnIn = false, bool registerQuest = false)
+    {
+        _seaVoiceCapeChecked = false;
+        Bot.Flash.FlashCall += SeaVoiceVigilListener;
+        try
+        {
+            return RunCoordinatedCombatStep(objectiveName, done, done, "*", ClassType.Boss,
+                () =>
+                {
+                    if (done())
+                        return;
+                    PrepareVigilForSeaVoice(core);
+                    if (registerQuest)
+                    {
+                        // Keep the quest's non-temp requirements (e.g. Algal Bloom) so the auto turn-in can happen.
+                        Quest? data = TryLoadQuest(questId);
+                        if (data?.Requirements != null)
+                            core.AddDrop(data.Requirements.Where(r => !r.Temp).Select(r => r.Name).ToArray());
+                        core.RegisterQuests(questId);
+                    }
+                    else
+                        core.EnsureAccept(questId);
+                    if (!isTemp)
+                        core.AddDrop(item);
+                    try
+                    {
+                        core.KillMonster("seavoice", "r2", "Left", "*", item, quant, isTemp: isTemp);
+                    }
+                    finally
+                    {
+                        if (registerQuest)
+                            core.CancelRegisteredQuests();
+                    }
+                    if (turnIn)
+                        core.EnsureComplete(questId);
+                },
+                targetMap: "seavoice",
+                beforeHelp: () => PrepareVigilForSeaVoice(core));
+        }
+        finally
+        {
+            Bot.Flash.FlashCall -= SeaVoiceVigilListener;
+            _seaVoiceCapeChecked = false;
+        }
+    }
+
+    private bool _seaVoiceCapeChecked;
+    private int _seaVoiceVigilRunning;
+
+    private void PrepareVigilForSeaVoice(CoreBots core)
+    {
+        // Vainglory compounds Voice in the Sea's healing reduction (CoreAOR): strip it once per objective.
+        if (!_seaVoiceCapeChecked)
+        {
+            _seaVoiceCapeChecked = true;
+            InventoryItem? cape = Bot.Inventory.Items.Find(i => i.Equipped && i.Category == ItemCategory.Cape
+                && i.EnhancementPatternID == (int)CapeSpecial.Vainglory);
+            if (cape != null)
+                Adv.EnhanceItem(cape.Name, EnhancementType.Lucky, CapeSpecial.None, HelmSpecial.None, WeaponSpecial.None,
+                    logging: false, bypassDisableAutoEnhance: true);
+        }
+
+        if (Bot.Inventory.IsEquipped("Vigil"))
+            return;
+        if (!core.CheckInventory("Vigil", 10))
+            Adv.BuyItem("seavoice", 2320, "Vigil", 1000, 12023);
+        core.Equip("Vigil");
+        if (!Bot.Inventory.IsEquipped("Vigil"))
+            core.Logger("Voice in the Sea: Vigil could not be equipped.");
+    }
+
+    private void SeaVoiceVigilListener(string name, object[] args)
+    {
+        try
+        {
+            if (name != "pext" || args.Length == 0)
+                return;
+            string rawPacket = args[0]?.ToString() ?? string.Empty;
+            if (rawPacket.IndexOf("You will not resist!", StringComparison.OrdinalIgnoreCase) < 0)
+                return;
+            if (System.Threading.Interlocked.Exchange(ref _seaVoiceVigilRunning, 1) == 1)
+                return;
+
+            Bot.Skills.Pause();
+            CoreBots.Instance.Logger("Voice in the Sea: charge detected, using Vigil.");
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    // Official loop has no timeout; 10s keeps a missed aura from freezing the skills for good.
+                    DateTime until = DateTime.Now.AddSeconds(10);
+                    while (!Bot.ShouldExit && Bot.Player.Alive && !Bot.Self.HasActiveAura("Vigil") && DateTime.Now < until)
+                    {
+                        if (Bot.Skills.CanUseSkill(5))
+                            Bot.Skills.UseSkill(5);
+                        System.Threading.Thread.Sleep(50);
+                    }
+                }
+                finally
+                {
+                    Bot.Skills.Resume();
+                    System.Threading.Interlocked.Exchange(ref _seaVoiceVigilRunning, 0);
+                }
+            });
+        }
+        catch { }
+    }
+    #endregion Step 3C: Verus DoomKnight chain (coordinated)
+
     #region Step 3C: Forge Capes
     private bool RunStep3CForgeCapes()
     {
@@ -16332,35 +16267,6 @@ public class ArmyFarmerJoeDoAll
         return !Bot.ShouldExit;
     }
     #endregion Step 3C: Forge Capes
-
-    // A repeatable farm quest (Legend version for members when it exists) turned in until `quant` of its
-    // reward is held. Shared room from the map cap; every account runs the same official loop at its own
-    // pace (user, 2026-12-03: free loop, not per-round barriers). `round` switches Farm/Boss per part;
-    // accounts that finish help the rest with the Boss composition.
-    private bool RunArmyQuestFarm(string objectiveName, string map, Func<bool> needed, string material, int quant,
-        int questId, int legendQuestId, Action round)
-    {
-        CoreBots core = CoreBots.Instance;
-        bool Done() => !needed() || core.CheckInventory(material, quant, toInv: false);
-        return RunCoordinatedCombatStep(objectiveName, Done, Done, "*", ClassType.Boss,
-            () =>
-            {
-                if (Done())
-                    return;
-                core.AddDrop(material);
-                core.RegisterQuests(core.IsMember && legendQuestId > 0 ? legendQuestId : questId);
-                try
-                {
-                    while (!Bot.ShouldExit && !core.CheckInventory(material, quant))
-                        round();
-                }
-                finally
-                {
-                    core.CancelRegisteredQuests();
-                }
-            },
-            targetMap: map);
-    }
 
     #region Step 3C: Scion of Flames (coordinated)
     // Scion of Flames (official ScionofFlames.cs, quest 10716) split into synced Army steps
@@ -16901,12 +16807,6 @@ public class ArmyFarmerJoeDoAll
     private const string EldersBloodName = "Elders' Blood";
     private const string NulgathChocolate = "Nulgath Shaped Chocolate";
     private static readonly string[] VhlChallengeRewards = { "Void Highlord Armor", "Helm of the Highlord", "Highlord's Void Wrap" };
-
-    private static int OwnedQuantity(string name) =>
-        (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
-            .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
-            .Where(i => string.Equals(i?.Name, name, StringComparison.OrdinalIgnoreCase))
-            .Sum(i => i.Quantity);
 
     private static bool HasVoidHighlord() => CoreBots.Instance.CheckInventory("Void Highlord", 1, toInv: false);
 
@@ -20181,6 +20081,12 @@ public class ArmyFarmerJoeDoAll
 
         return item != null && item.Quantity >= Rank10ClassPoints;
     }
+
+    private static int OwnedQuantity(string name) =>
+        (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
+            .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
+            .Where(i => string.Equals(i?.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Sum(i => i.Quantity);
     #endregion Class & inventory helpers
 
     #region Coordinated step engine
@@ -20856,6 +20762,100 @@ public class ArmyFarmerJoeDoAll
             softRetryLimit: softRetryLimit,
             targetMap: map
         );
+    }
+
+    // Seats per room on solo steps once accounts finish: the pending account + helpers.
+    private const int SoloStepHelperSeats = 6;
+
+    // Mundane work (rep, XP, currency farms, shop buys): each pending account starts in its own
+    // room, barrier at the end. Accounts that finish switch to helper mode: they join the rooms of
+    // the accounts still working (up to SoloStepHelperSeats per room) and kill alongside them,
+    // instead of idling in /whitemap (user request, 2026-12-01).
+    private bool RunSoloOkStep(string objectiveName, Func<bool> isDone, Action work) =>
+        RunSubgroupCooperativeObjective(
+            1,
+            objectiveName,
+            isDone,
+            () =>
+            {
+                if (isDone())
+                    return;
+                LeaveCombatRoomForEquipmentChange();
+                work();
+            },
+            (targetPlayerNumber, targetPlayerName) =>
+            {
+                if (string.IsNullOrWhiteSpace(targetPlayerName))
+                {
+                    Bot.Sleep(1000);
+                    return;
+                }
+                Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
+            },
+            maxWorkAttempts: 3,
+            helperSeatsPerRoom: SoloStepHelperSeats
+        );
+
+    // Official currency farm run by every account still missing the item, in the shared Army
+    // room (same maps and cells), finished accounts help. targetMap (when the farm runs in one known
+    // map) splits the Army by that map's real room cap, e.g. /hydrachallenge (6) -> 4 + 3.
+    private bool RunGroupFarmStep(string objectiveName, ClassType role, Func<bool> isDone, Action work, string? targetMap = null) =>
+        RunCoordinatedCombatStep(
+            objectiveName,
+            isDone,
+            isDone,
+            "*",
+            role,
+            () =>
+            {
+                if (!isDone())
+                    work();
+            },
+            targetMap: targetMap
+        );
+
+    // Map of the Supplies farm when it runs at the Hydras (option on), else null (official multi-map farm).
+    private static string? HydraSuppliesMap => Bot.Config?.Get<bool>("SuppliesViaHydra") != false ? "hydrachallenge" : null;
+
+    // User rule (2026-11-30): wherever Supplies to Spin the Wheel of Chance is farmed, use the Hydra room
+    // (/hydrachallenge h90: 3 Hydra Heads, all drop Relic of Chaos), far faster with the whole Army.
+    // The Nation farms call Supplies without that option, so Supplies runs first with HydraChallenge;
+    // the official farm then only covers what is still missing.
+    // Option "SuppliesViaHydra" (default on) turns it off.
+    private static void FarmNationViaHydraSupplies(string item, int quant, bool returnItem, Action officialFarm)
+    {
+        if (Bot.Config?.Get<bool>("SuppliesViaHydra") != false)
+            Nation.Supplies(item, quant, ReturnItem: returnItem ? item : null, HydraChallenge: true);
+        officialFarm();
+    }
+
+    // A repeatable farm quest (Legend version for members when it exists) turned in until `quant` of its
+    // reward is held. Shared room from the map cap; every account runs the same official loop at its own
+    // pace (user, 2026-12-03: free loop, not per-round barriers). `round` switches Farm/Boss per part;
+    // accounts that finish help the rest with the Boss composition.
+    private bool RunArmyQuestFarm(string objectiveName, string map, Func<bool> needed, string material, int quant,
+        int questId, int legendQuestId, Action round)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Done() => !needed() || core.CheckInventory(material, quant, toInv: false);
+        return RunCoordinatedCombatStep(objectiveName, Done, Done, "*", ClassType.Boss,
+            () =>
+            {
+                if (Done())
+                    return;
+                core.AddDrop(material);
+                core.RegisterQuests(core.IsMember && legendQuestId > 0 ? legendQuestId : questId);
+                try
+                {
+                    while (!Bot.ShouldExit && !core.CheckInventory(material, quant))
+                        round();
+                }
+                finally
+                {
+                    core.CancelRegisteredQuests();
+                }
+            },
+            targetMap: map);
     }
 
     // isCompletedBefore reads the client slot, which map bypasses raise client-side
