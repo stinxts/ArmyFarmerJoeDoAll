@@ -6934,7 +6934,10 @@ public class ArmyFarmerJoeDoAll
                 7,
                 isTemp: false,
                 role: ClassType.Solo,
-                isEnabled: () => !IsSmiteDone()
+                isEnabled: () => !IsSmiteDone(),
+                // Escherion is invulnerable while the Staff of Inversion lives; a plain hunt
+                // hits him at 6000 HP forever. KillEscherion breaks the staff first.
+                hunt: c => c.KillEscherion("Chaotic Power", 7, isTemp: false)
             )
             && RunCoordinatedHuntStep(
                 $"{objectivePrefix}_EMPOWERED",
@@ -22398,7 +22401,8 @@ public class ArmyFarmerJoeDoAll
         bool checkBankAlso = true,
         int softRetryLimit = 2,
         Action<CoreBots>? beforeHunt = null,
-        Func<bool>? isEnabled = null
+        Func<bool>? isEnabled = null,
+        Action<CoreBots>? hunt = null
     )
     {
         CoreBots core = CoreBots.Instance;
@@ -22438,7 +22442,9 @@ public class ArmyFarmerJoeDoAll
                 }
 
                 Army.EnsureSkillRotationActive();
-                if (!string.IsNullOrEmpty(cell) && !string.IsNullOrEmpty(pad))
+                if (hunt != null)
+                    hunt(core);
+                else if (!string.IsNullOrEmpty(cell) && !string.IsNullOrEmpty(pad))
                     core.KillMonster(map, cell, pad, monster, itemName, quant, isTemp);
                 else
                     core.HuntMonster(map, monster, itemName, quant, isTemp);
