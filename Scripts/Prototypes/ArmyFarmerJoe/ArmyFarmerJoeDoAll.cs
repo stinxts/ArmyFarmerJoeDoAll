@@ -262,6 +262,8 @@ public class ArmyFarmerJoeDoAll
         {
             DetachRoomFullListener();
             Army.StopRealQuestSlotTracking();
+            // Any stop of this bot (Core "Script will now stop", manual stop) stops the whole Army.
+            Army.ReportArmyStopped();
             Army.EndArmySession();
             core.SetOptions(false);
         }
