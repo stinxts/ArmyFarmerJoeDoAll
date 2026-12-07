@@ -844,10 +844,11 @@ public class ArmyFarmerJoeDoAll
                     Bot.Player.Level >= 25
                     && HasClassInInventory("Oracle")
                     && HasRank10Class("Oracle")
-                    && HasClassInInventory("Ninja")
-                    && HasRank10Class("Ninja")
-                    && HasClassInInventory("Mage")
-                    && HasRank10Class("Mage")
+                    // Same class variants RunBeginnerNinja / RunBeginnerMage accept.
+                    && HasAnyClassInInventory("Assassin", "Ninja Warrior", "Ninja")
+                    && (HasRank10Class("Ninja") || HasRank10Class("Assassin") || HasRank10Class("Ninja Warrior"))
+                    && HasAnyClassInInventory("Mage (Rare)", "Mage")
+                    && (HasRank10Class("Mage") || HasRank10Class("Mage (Rare)"))
             )
         )
         {
