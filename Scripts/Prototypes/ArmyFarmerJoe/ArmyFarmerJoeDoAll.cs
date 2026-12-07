@@ -1557,8 +1557,8 @@ public class ArmyFarmerJoeDoAll
                         ("Level>=30", Bot.Player.Level >= 30),
                         ("Master Ranger", HasClassInInventory("Master Ranger")),
                         ("Master Ranger R10", HasRank10Class("Master Ranger")),
-                        ("Darkblood StormKing", HasClassInInventory("Darkblood StormKing")),
-                        ("Darkblood StormKing R10", HasRank10Class("Darkblood StormKing")),
+                        ("Dragonslayer", HasClassInInventory("Dragonslayer")),
+                        ("Dragonslayer R10", HasRank10Class("Dragonslayer")),
                         (
                             "Chunin/IC R10",
                             (HasClassInInventory("Imperial Chunin") && HasRank10Class("Imperial Chunin"))
