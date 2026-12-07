@@ -9109,6 +9109,11 @@ public class ArmyFarmerJoeDoAll
         bool HasAP() => HasAnyClassInInventory(36920) || HasClassInInventory("ArchPaladin");
         bool HasAPRank10() => HasRank10Class("ArchPaladin");
 
+        // Every unlock step below (Good rep, 5463-5470, buy) counts as done once the class is owned:
+        // when all accounts own it, pay one AllPlayersSatisfy instead of 40+ objectives and go rank it.
+        if (Army.AllPlayersSatisfy("BRACKET70_AP_ALL_HAVE", HasAP))
+            return RunArchPaladinRank10(HasAPRank10) && !Bot.ShouldExit;
+
         // 4a. Good Rank 10
         if (!RunArchPaladinGoodRank10(HasAP, core))
             return false;
