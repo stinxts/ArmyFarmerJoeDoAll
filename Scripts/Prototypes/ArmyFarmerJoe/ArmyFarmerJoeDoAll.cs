@@ -7033,7 +7033,7 @@ public class ArmyFarmerJoeDoAll
         // left the rep quests (5597-5600) failing every turn-in with "missing requirements".
         bool IsGlaceraStoryDone() =>
             IsGlaceraRepDone()
-            || (core.isCompletedBefore(3954, log: false) && core.isCompletedBefore(5601, log: false));
+            || (IsStoryQuestDone(3954) && IsStoryQuestDone(5601));
 
         ApplySubgroupRoomSettings(4);
         try
@@ -7165,10 +7165,10 @@ public class ArmyFarmerJoeDoAll
         );
 
         bool IsRuinsQuestDone(int questId) =>
-            skipCondition() || core.isCompletedBefore(questId, log: false);
+            skipCondition() || IsStoryQuestDone(questId);
 
         bool IsIceWindQuestDone(int questId) =>
-            skipCondition() || core.isCompletedBefore(questId, log: false);
+            skipCondition() || IsStoryQuestDone(questId);
 
         // --- Part 1: FrozenRuins & Glacera (Quests 3941-3954) ---
         if (!RunGlaceraFrozenRuins(IsRuinsQuestDone, core, skipCondition))
@@ -7443,6 +7443,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5587))
                         return;
+                    Army.RestoreRealQuestSlots();
                     Story.MapItemQuest(5587, "icewindpass", 5074, 5);
                 },
                 (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
@@ -7460,6 +7461,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5588))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Farm);
                     Story.KillQuest(5588, "icewindpass", "Glacial Elemental");
                 },
@@ -7482,6 +7484,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5589))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Farm);
                     core.EnsureAccept(5589);
                     core.GetMapItem(5075, 5, "icewindpass");
@@ -7507,6 +7510,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5590))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Farm);
                     Story.KillQuest(5590, "icewindpass", "Polar Golem");
                 },
@@ -7525,6 +7529,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5591))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Farm);
                     Story.KillQuest(5591, "icewindpass", "Frost Invader");
                 },
@@ -7544,6 +7549,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5592))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Solo);
                     Story.KillQuest(5592, "icewindpass", "Frostspawn Symbiote");
                 },
@@ -7563,6 +7569,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5593))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Farm);
                     Story.KillQuest(5593, "icewindpass", "Frost Invader");
                 },
@@ -7582,6 +7589,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5594))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Solo);
                     Story.KillQuest(5594, "icewindpass", "Frostspawn Horror");
                 },
@@ -7602,6 +7610,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5595))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Farm);
                     core.EnsureAccept(5595);
                     core.HuntMonster("icewindpass", "Frost Invader", "Frost Invader Slain", 5);
@@ -7624,6 +7633,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5596))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Farm);
                     core.EnsureAccept(5596);
                     core.HuntMonster("icewindpass", "Polar Golem", "Living Snow", 3);
@@ -7647,6 +7657,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5597) || warMedalsDone)
                         return;
+                    Army.RestoreRealQuestSlots();
 
                     SetClass(ClassType.Farm);
                     core.EnsureAcceptmultiple(new[] { 5597, 5598, 5599, 5600 });
@@ -7673,6 +7684,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (IsIceWindQuestDone(5601))
                         return;
+                    Army.RestoreRealQuestSlots();
                     SetClass(ClassType.Solo);
                     Story.KillQuest(5601, "icewindwar", "Soricomorpha");
                 },
