@@ -10689,9 +10689,69 @@ public class ArmyFarmerJoeDoAll
             );
     }
 
+    // Last quest of each 13LoC chain. Loaded before the whole-story gate: IsStoryQuestDone needs the
+    // quest in the tree to check its real slot, otherwise a faked slot would read as done.
+    private static readonly int[] LoC13FinalQuestIds =
+    {
+        6219, 272, 363, 488, 597, 598, 847, 1005, 1473, 1468, 2519, 2814, 3189, 3160, 3799, 3881,
+    };
+
+    private bool Is13LoCPrologueDone() => IsStoryQuestDone(6219);
+
+    private bool Is13LoCEscherionDone() => IsStoryQuestDone(272);
+
+    private bool Is13LoCVathDone() => IsStoryQuestDone(363);
+
+    private bool Is13LoCKitsuneDone() => IsStoryQuestDone(488);
+
+    private bool Is13LoCWolfwingDone() => IsStoryQuestDone(597) || IsStoryQuestDone(598);
+
+    private bool Is13LoCKimberlyDone() => CoreBots.Instance.isCompletedBefore(710, log: false);
+
+    private bool Is13LoCLedgermayneDone() => IsStoryQuestDone(847);
+
+    private bool Is13LoCTibicenasDone() => IsStoryQuestDone(1005);
+
+    private bool Is13LoCKhasaandaDone() => IsStoryQuestDone(1473) || IsStoryQuestDone(1468);
+
+    private bool Is13LoCIadoaDone() => IsStoryQuestDone(2519);
+
+    private bool Is13LoCLionfangDone() => IsStoryQuestDone(2814);
+
+    private bool Is13LoCXiangDone() => IsStoryQuestDone(3189);
+
+    private bool Is13LoCAlteonDone() => IsStoryQuestDone(3160);
+
+    private bool Is13LoCHeroDone() => IsStoryQuestDone(3799) && IsStoryQuestDone(3881);
+
     private bool RunCoordinated13LoC()
     {
         CoreBots core = CoreBots.Instance;
+
+        // Whole-story skip: on a restart after 13LoC, pay one AllPlayersSatisfy instead of one
+        // CHAIN_DONE gate per chain (14 of them, plus the Xiang objectives).
+        core.EnsureLoad(LoC13FinalQuestIds);
+        if (
+            Army.AllPlayersSatisfy(
+                "STEP3A_13LOC_ALL_DONE",
+                () =>
+                    Is13LoCPrologueDone()
+                    && Is13LoCEscherionDone()
+                    && Is13LoCVathDone()
+                    && Is13LoCKitsuneDone()
+                    && Is13LoCWolfwingDone()
+                    && Is13LoCKimberlyDone()
+                    && Is13LoCLedgermayneDone()
+                    && Is13LoCTibicenasDone()
+                    && Is13LoCKhasaandaDone()
+                    && Is13LoCIadoaDone()
+                    && Is13LoCLionfangDone()
+                    && Is13LoCXiangDone()
+                    && Is13LoCAlteonDone()
+                    && Is13LoCHeroDone()
+            )
+        )
+            return !Bot.ShouldExit;
 
         if (!Run13LoCPrologue())
             return false;
@@ -10703,7 +10763,7 @@ public class ArmyFarmerJoeDoAll
             return false;
         if (!Run13LoCWolfwing())
             return false;
-        if (!RunCoordinatedKimberlyStory(() => core.isCompletedBefore(710, log: false), "STEP3A_LOC_KIMBERLY"))
+        if (!RunCoordinatedKimberlyStory(Is13LoCKimberlyDone, "STEP3A_LOC_KIMBERLY"))
             return false;
         if (!Run13LoCLedgermayne())
             return false;
@@ -10728,7 +10788,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCPrologue()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(6219);
+        bool IsDone() => Is13LoCPrologueDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -10836,7 +10896,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCEscherion()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(272);
+        bool IsDone() => Is13LoCEscherionDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -10901,7 +10961,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCVath()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(363);
+        bool IsDone() => Is13LoCVathDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -11029,7 +11089,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCKitsune()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(488);
+        bool IsDone() => Is13LoCKitsuneDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -11223,7 +11283,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCWolfwing()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(597) || IsStoryQuestDone(598);
+        bool IsDone() => Is13LoCWolfwingDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -11382,7 +11442,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCLedgermayne()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(847);
+        bool IsDone() => Is13LoCLedgermayneDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -11588,7 +11648,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCTibicenas()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(1005);
+        bool IsDone() => Is13LoCTibicenasDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -11722,7 +11782,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCKhasaanda()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(1473) || IsStoryQuestDone(1468);
+        bool IsDone() => Is13LoCKhasaandaDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -11990,7 +12050,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCIadoa()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(2519);
+        bool IsDone() => Is13LoCIadoaDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -12313,7 +12373,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCLionfang()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(2814);
+        bool IsDone() => Is13LoCLionfangDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -12588,7 +12648,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCXiang()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(3189);
+        bool IsDone() => Is13LoCXiangDone();
 
         var pre3184Steps = new CoordinatedStoryStep[]
         {
@@ -12862,7 +12922,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCAlteon()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(3160);
+        bool IsDone() => Is13LoCAlteonDone();
 
         var steps = new CoordinatedStoryStep[]
         {
@@ -13006,7 +13066,7 @@ public class ArmyFarmerJoeDoAll
     private bool Run13LoCHero()
     {
         CoreBots core = CoreBots.Instance;
-        bool IsDone() => IsStoryQuestDone(3799) && IsStoryQuestDone(3881);
+        bool IsDone() => Is13LoCHeroDone();
 
         void ResetShadowAttack()
         {
