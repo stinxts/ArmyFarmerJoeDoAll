@@ -102,6 +102,8 @@ public class ArmyFarmerJoeDoAll
     private static readonly CoreBLOD BLoD = new();
     private static readonly CoreDarkon Darkon = new();
     private static readonly Core7DD DD = new();
+    // Lament's Heart of the Sun; the type reaches AFJ through the UnlockForgeEnhancements.cs include.
+    private static readonly ThirdSpell TSS = new();
     private static readonly CoreNation Nation = new();
     private static readonly CoreNSOD NSoD = new();
     // Types reach AFJ through the existing includes (CoreYnR.cs); never add a //cs_include already reachable.
@@ -17391,8 +17393,6 @@ public class ArmyFarmerJoeDoAll
             ("STEP3C_FORGE_CAPE_ABSOLUTION", 8743, () => ForgeUnlock.Absolution()),
             ("STEP3C_FORGE_CAPE_VAINGLORY", 8744, () => ForgeUnlock.Vainglory()),
             ("STEP3C_FORGE_CAPE_AVARICE", 8745, () => ForgeUnlock.Avarice()),
-            ("STEP3C_FORGE_CAPE_PENITENCE", 8822, () => ForgeUnlock.Penitence()),
-            ("STEP3C_FORGE_CAPE_LAMENT", 8823, () => ForgeUnlock.Lament()),
         };
 
         ApplySubgroupRoomSettings(4);
@@ -17435,12 +17435,185 @@ public class ArmyFarmerJoeDoAll
             ApplyArmyRoomSettings();
         }
 
+        if (!RunStep3CForgeCapePenitence() || !RunStep3CForgeCapeLament())
+            return false;
+
         // Restore best boost Armor after /sloth (HazMat Suit used in Lament) and reset enhancement cache
         // so the next combat loadout re-applies the newly unlocked Forge Cape enhancements.
         LeaveCombatRoomForEquipmentChange();
         EnsureBestStaticBoostGearEquipped();
         _lastSmartEnhancedClass = null;
         return !Bot.ShouldExit;
+    }
+
+    // Penitence (8822) split from ForgeUnlock.Penitence: one whole-chain objective let every account run
+    // Binky -> Legion Lich Lord -> Icewing -> ADL at its own pace, so the rooms broke up and accounts fought
+    // the Lich Lord (848k HP, 100 Sapphire Orbs) alone (2026-12-08 run). Every boss is now a synced fight
+    // with the Boss composition (official dodge class is only for soloing).
+    private bool RunStep3CForgeCapePenitence()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 8822;
+        const string P = "STEP3C_FORGE_CAPE_PENITENCE";
+        bool Needed() => !core.isCompletedBefore(Q, log: false);
+
+        if (Army.AllPlayersSatisfy($"{P}_ALL_DONE", () => !Needed()))
+            return !Bot.ShouldExit;
+
+        bool Hunt(string step, string map, string monster, string item, int quant, string? cell = null,
+            string? pad = null, Action<CoreBots>? before = null) =>
+            RunCoordinatedHuntStep($"{P}_{step}", Q, map, monster, item, quant, isTemp: false,
+                role: ClassType.Boss, cell: cell, pad: pad, beforeHunt: before, isEnabled: Needed);
+
+        bool HasScythe() => !Needed() || core.CheckInventory("Night Mare Scythe", toInv: false);
+
+        return RunCoordinatedCombatStep($"{P}_NIGHT_MARE_SCYTHE", HasScythe, HasScythe, "Binky", ClassType.Boss,
+                () =>
+                {
+                    // 3270 rewards the scythe at a 50% rate (QuestData.json); Yulgar's Lost Scythe is temp.
+                    core.AddDrop("Night Mare Scythe");
+                    core.EnsureAccept(Q);
+                    while (!Bot.ShouldExit && !core.CheckInventory("Night Mare Scythe"))
+                    {
+                        core.EnsureAccept(3270);
+                        core.KillMonster("doomvault", "r5", "Left", "Binky", "Yulgar's Lost Scythe");
+                        core.EnsureComplete(3270);
+                    }
+                },
+                targetMap: "doomvault")
+            && Hunt("SAPPHIRE_ORB", "frozenlair", "Legion Lich Lord", "Sapphire Orb", 100, "r3", "Left")
+            && Hunt("BOREAL_BARDICHE", "icewing", "Warlord Icewing", "Boreal Cavalier Bardiche", 1)
+            // CoreBots.KillArchFiendDragonLord wears a rank 10 Chaos Slayer when owned; the Army kills it.
+            && Hunt("VOID_SCALE", "underlair", "ArchFiend DragonLord", "Void Scale", 13,
+                before: _ => TryEquipRank10ChaosSlayer())
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            {
+                UnbankIfOwned("Night Mare Scythe", "Sapphire Orb", "Boreal Cavalier Bardiche", "Void Scale");
+                core.EnsureAccept(Q);
+                core.EnsureComplete(Q);
+                if (!Needed())
+                    core.Logger("Enhancement Unlocked: Penitence");
+            });
+    }
+
+    // Lament (8823) split from ForgeUnlock.Lament: ULTRA Sepulchure, Smoldur, the /sloth story bosses and
+    // Mutated Plague are synced fights (Boss composition). Heart of the Sun (ThirdSpell story, old low-level
+    // bosses) runs as a solo-ok step with helpers. /sloth needs the Hazmat Suit on every account, helpers too.
+    private bool RunStep3CForgeCapeLament()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 8823;
+        const string P = "STEP3C_FORGE_CAPE_LAMENT";
+        bool Needed() => !core.isCompletedBefore(Q, log: false);
+        bool SlothDone() => !Needed() || IsStoryQuestDone(5959);
+
+        if (Army.AllPlayersSatisfy($"{P}_ALL_DONE", () => !Needed()))
+            return !Bot.ShouldExit;
+
+        bool Hunt(string step, string map, string monster, string item, int quant) =>
+            RunCoordinatedHuntStep($"{P}_{step}", Q, map, monster, item, quant, isTemp: false,
+                role: ClassType.Boss, isEnabled: Needed);
+
+        // One /sloth fight: suit first (pending accounts and helpers), then the work.
+        bool SlothFight(string step, string monster, Func<bool> done, Action work) =>
+            RunCoordinatedCombatStep($"{P}_{step}", done, done, monster, ClassType.Boss,
+                () =>
+                {
+                    DD.HazMatSuit();
+                    work();
+                },
+                targetMap: "sloth",
+                beforeHelp: () => DD.HazMatSuit());
+
+        bool SlothStoryBoss(int questId, string monster) =>
+            SlothFight($"SLOTH_{questId}", monster, () => SlothDone() || IsStoryQuestDone(questId),
+                () => Story.KillQuest(questId, "sloth", monster));
+
+        bool HasBloodless() => !Needed() || core.CheckInventory("Bloodless Heart", 3, toInv: false);
+
+        return Hunt("DOOM_HEART", "sepulchurebattle", "ULTRA Sepulchure", "Doom Heart", 1)
+            && RunSoloOkStep($"{P}_HEART_OF_THE_SUN",
+                () => !Needed() || core.CheckInventory("Heart of the Sun", toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    TSS.StoryLine(true);
+                })
+            && Hunt("FLAME_HEART", "ashfallcamp", "Smoldur", "Flame Heart", 10)
+            && RunSoloOkStep($"{P}_SLOTH_HAZMAT", () => !Needed() || Bot.TempInv.Contains(40710),
+                () => DD.HazMatSuit())
+            // Core7DD.Sloth 5945-5955: zombies, goblins, map items and two shop buys (mundane).
+            && RunSoloOkStep($"{P}_SLOTH_STORY",
+                () => SlothDone() || IsStoryQuestDone(5955),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    DD.HazMatSuit();
+                    RunSlothStoryMundanePart(core);
+                })
+            && SlothFight("SLOTH_5956", "SnotGoblin Prime", () => SlothDone() || IsStoryQuestDone(5956), () =>
+            {
+                core.EnsureAccept(5956);
+                core.GetMapItem(5385, 1, "sloth");
+                core.HuntMonster("sloth", "SnotGoblin Prime", "Snotgoblin Prime Defeated", 1);
+                core.EnsureComplete(5956);
+            })
+            && SlothStoryBoss(5957, "Phlegnn")
+            && SlothStoryBoss(5958, "Cured Phlegnn")
+            && SlothStoryBoss(5960, "Actual Sloth Dragon")
+            && SlothStoryBoss(5959, "Mutated Plague")
+            && SlothFight("BLOODLESS_HEART", "Mutated Plague", HasBloodless, () =>
+            {
+                core.AddDrop("Bloodless Heart");
+                core.EnsureAccept(Q);
+                core.HuntMonster("sloth", "Mutated Plague", "Bloodless Heart", 3, isTemp: false);
+            })
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            {
+                UnbankIfOwned("Flame Heart", "Doom Heart", "Bloodless Heart", "Heart of the Sun");
+                core.EnsureAccept(Q);
+                core.EnsureComplete(Q);
+                if (!Needed())
+                    core.Logger("Enhancement Unlocked: Lament");
+            });
+    }
+
+    // Core7DD.Sloth quests 5945-5955 (same calls as the official, which keeps going into the bosses).
+    private static void RunSlothStoryMundanePart(CoreBots core)
+    {
+        if (!Story.QuestProgression(5945))
+        {
+            core.EnsureAccept(5945);
+            core.GetMapItem(5382, 1, "Sloth");
+            core.HuntMonster("sloth", "Plague Zombie", "Plague Zombie Defeated", 10);
+            core.EnsureComplete(5945);
+        }
+
+        if (!Story.QuestProgression(5946))
+        {
+            core.EnsureAccept(5946);
+            core.HuntMonster("sloth", "SnotGoblin", "Snot Sample", 6);
+            core.HuntMonster("sloth", "Wandering Plague", "Plague Sample", 6);
+            core.EnsureComplete(5946);
+        }
+
+        Story.KillQuest(5947, "Sloth", "Plague Zombie");
+        Story.MapItemQuest(5948, "Sloth", 5387);
+        Story.KillQuest(5949, "Sloth", "Marsh Thing");
+        Story.MapItemQuest(5950, "Sloth", 5383, 8);
+        Story.MapItemQuest(5951, "Sloth", 5389);
+
+        if (!Story.QuestProgression(5952))
+        {
+            core.EnsureAccept(5952);
+            core.BuyItem("Dragonhame", 865, "Airther Vitae");
+            core.BuyItem("embersea", 1100, 1749);
+            core.EnsureComplete(5952);
+        }
+
+        Story.MapItemQuest(5953, "Sloth", 5391);
+        Story.KillQuest(5954, "Sloth", "Plague Zombie");
+        Story.MapItemQuest(5955, "Sloth", 5384, 10);
     }
     #endregion Step 3C: Forge Capes
 
