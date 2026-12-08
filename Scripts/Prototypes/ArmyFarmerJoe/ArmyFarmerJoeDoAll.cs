@@ -19322,7 +19322,9 @@ public class ArmyFarmerJoeDoAll
         bool IsRavenousDoneOrWaiting() =>
             IsRavenousDone()
             || !HasVoidHighlord()
+            // 9559 uses the 10 Roentgenium up, so the wait only applies before it is done (else 9560 never ran).
             || (core.isCompletedBefore(9558, log: false)
+                && !core.isCompletedBefore(9559, log: false)
                 && OwnedQuantity(RoentgeniumName) < 10
                 && RoentgeniumRoundsLeft() == 0);
 
@@ -19347,16 +19349,7 @@ public class ArmyFarmerJoeDoAll
 
         if (!Army.AllPlayersSatisfy("STEP4A_RAVENOUS_ALL_DONE", IsRavenousDoneOrWaiting))
         {
-            // Prime Fiend Shard story = dozens of official Nation farms (PrimeFiendShard.Storyline). Army group
-            // farm in the default room (Boss composition, finished accounts help), like the ArchFiend Nation farms,
-            // instead of 4-per-room subgroups where each account drifted alone.
-            if (
-                !RunGroupFarmStep("STEP4A_RAVENOUS_UNLOCK", ClassType.Boss, IsRavenousDoneOrWaiting, () =>
-                    {
-                        if (!IsRavenousDoneOrWaiting())
-                            ForgeUnlock.Ravenous();
-                    })
-            )
+            if (!RunStep4ARavenousChain(IsRavenousDoneOrWaiting))
                 return false;
         }
         else if (!Army.SyncArmy("STEP4A_RAVENOUS_SKIP"))
@@ -19382,6 +19375,168 @@ public class ArmyFarmerJoeDoAll
 
         _lastSmartEnhancedClass = null;
         return !Bot.ShouldExit;
+    }
+
+    // ForgeUnlock.Ravenous = PrimeFiendShard.Storyline (9555-9559) + Gluttonous Maw (9560), split per
+    // requirement (.agents/plans/ravenous-split.md, phase 1): each component is an Army group farm in the
+    // default room with a barrier after it, each quest a synced turn-in. Before, every account walked the
+    // whole Nation chain alone for hours. Same official calls as PrimeFiendShard.cs.
+    private static readonly VoidChasmMerge RavVoidChasmMerge = new();
+    private static readonly TempleDelveMerge RavTempleDelveMerge = new();
+    private static readonly DirtlickersMerge RavDirtlickersMerge = new();
+    private static readonly NulgathDiamondMerge RavNulgathDiamondMerge = new();
+    private static readonly VoidRefugeMerge RavVoidRefugeMerge = new();
+    private static readonly DilligasMerge RavDilligasMerge = new();
+    private static readonly VoidPaladin RavVoidPaladin = new();
+    private static readonly VoidSpartan RavVoidSpartan = new();
+    private static readonly SwirlingTheAbyss RavSwirlingTheAbyss = new();
+    private static readonly TradingandStuffSingle RavTradingAndStuff = new();
+    private static readonly VoidAvengerScythe RavVoidAvengerScythe = new();
+    private static readonly ArchfiendDeathLord RavArchfiendDeathLord = new();
+    private static readonly WrathofNulgath RavWrathOfNulgath = new();
+
+    private bool RunStep4ARavenousChain(Func<bool> isDoneOrWaiting)
+    {
+        CoreBots core = CoreBots.Instance;
+        const string P = "STEP4A_RAVENOUS";
+        const ClassType B = ClassType.Boss, F = ClassType.Farm;
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+        bool QDone(int questId) => core.isCompletedBefore(questId, log: false);
+
+        // A component is done when the quest that uses it is done, or the item is held.
+        bool Part(string step, int questId, ClassType role, Func<bool> has, Action work) =>
+            RunGroupFarmStep($"{P}_{questId}_{step}", role, () => isDoneOrWaiting() || QDone(questId) || has(),
+                () =>
+                {
+                    if (questId == 9555)
+                        UnbankIfOwned("Prime Fiend Shard"); // 9555 accept requirement
+                    core.EnsureAccept(questId);
+                    work();
+                });
+
+        bool Merge(string step, int questId, string item, Action<string> buy) =>
+            Part(step, questId, B, () => Has(item), () => buy(item));
+
+        bool TurnIn(int questId, params string[] reqs) =>
+            RunCoordinatedTurnInStep($"{P}_{questId}_TURNIN",
+                () => isDoneOrWaiting() || QDone(questId),
+                () => isDoneOrWaiting() || QDone(questId),
+                () =>
+                {
+                    UnbankIfOwned(reqs);
+                    core.EnsureAccept(questId);
+                    core.EnsureComplete(questId);
+                });
+
+        return RunGroupFarmStep($"{P}_PRIME_FIEND_SHARD", B,
+                () => isDoneOrWaiting() || QDone(9555) || Has("Prime Fiend Shard"),
+                () => RavVoidChasmMerge.BuyAllMerge("Prime Fiend Shard"))
+            // ---- 9555 Feed the Fiend Shard ----
+            && Part("DRAGONBONE_AXE", 9555, F, () => Has("Dual Dragonbone Axe of Nulgath"), () =>
+            {
+                UnbankIfOwned("Prime Fiend Shard");
+                core.AddDrop("Dual Dragonbone Axe of Nulgath");
+                core.EnsureAccept(629);
+                Nation.FarmUni13(1);
+                Nation.FarmTaintedGem(13);
+                Nation.FarmDarkCrystalShard(13);
+                Nation.FarmDiamondofNulgath(13);
+                Nation.Supplies(Nation.Uni(21));
+                core.HuntMonster("evilmarsh", "Tainted Elemental", "Tainted Rune of Evil", log: false);
+                core.EnsureComplete(629);
+                Bot.Wait.ForPickup("Dual Dragonbone Axe of Nulgath");
+            })
+            && Part("ESSENCE", 9555, F, () => Has("Essence of Nulgath", 20), () => Nation.EssenceofNulgath(20))
+            && Merge("VOID_NATION_CASTER", 9555, "Void Nation Caster", i => RavTempleDelveMerge.BuyAllMerge(i))
+            && Merge("IRON_DREADSAW", 9555, "Iron Dreadsaw", i => RavDirtlickersMerge.BuyAllMerge(i))
+            && Part("NATION_SOULSTEALER", 9555, F, () => Has("Nation Soulstealer"), () =>
+            {
+                Nation.FarmDiamondofNulgath(20);
+                Adv.BuyItem("shadowblast", 1206, "Nation Soulstealer", 1, 3615, 1);
+            })
+            && TurnIn(9555, "Prime Fiend Shard", "Nation Soulstealer", "Dual Dragonbone Axe of Nulgath",
+                "Essence of Nulgath", "Iron Dreadsaw", "Void Nation Caster")
+            // ---- 9556 Grow the Fiend Shard ----
+            && Part("ESSENCE", 9556, F, () => Has("Essence of Nulgath", 40), () => Nation.EssenceofNulgath(40))
+            && Merge("ABYSSAL_PRIEST", 9556, "Abyssal Priest of Nulgath", i => RavNulgathDiamondMerge.BuyAllMerge(i))
+            && Merge("STORM_KNIGHT", 9556, "Storm Knight", i => RavNulgathDiamondMerge.BuyAllMerge(i))
+            && Part("VOID_PALADIN", 9556, F, () => Has("Void Paladin"), () => RavVoidPaladin.DeeperandDeeperintoDarkness())
+            && Part("VOID_SPARTAN", 9556, B, () => Has("Void Spartan"), () => RavVoidSpartan.GetSpartan("Void Spartan"))
+            && TurnIn(9556, "Void Paladin", "Storm Knight", "Abyssal Priest of Nulgath", "Essence of Nulgath",
+                "Void Spartan")
+            // ---- 9557 Evolve the Fiend Shard ----
+            && Part("VOID_SOUL", 9557, B, () => Has("Void Soul of Nulgath"),
+                () => RavSwirlingTheAbyss.STA("Void Soul of Nulgath"))
+            && Part("AF_ORBS", 9557, B, () => Has("ArchFiend Enchanted Orbs"),
+                () => RavTradingAndStuff.ArchFiendEnchantedOrbs())
+            && Merge("BLOOD_RANGER", 9557, "Blood Ranger", i => RavNulgathDiamondMerge.BuyAllMerge(i))
+            && Merge("ENVENOMED_EDGE", 9557, "Envenomed Edge of Nulgath", i => RavVoidRefugeMerge.BuyAllMerge(i))
+            && Part("ESSENCE", 9557, F, () => Has("Essence of Nulgath", 60), () => Nation.EssenceofNulgath(60))
+            && TurnIn(9557, "Blood Ranger", "Envenomed Edge of Nulgath", "Essence of Nulgath",
+                "ArchFiend Enchanted Orbs", "Void Soul of Nulgath")
+            // ---- 9558 The Fiend Shard's Demand ----
+            && Part("VOID_AVENGER_SCYTHE", 9558, B, () => Has("Void Avenger Scythe"),
+                () => RavVoidAvengerScythe.SkewsQuests())
+            && Part("DOOMBLADE", 9558, B, () => Has("Doomblade of Destruction"),
+                () => NDW.NDWQuest(new[] { "Doomblade of Destruction" }))
+            && Part("ARCHFIEND_DEATHLORD", 9558, B, () => Has("Archfiend DeathLord"),
+                () => RavArchfiendDeathLord.GetArm(true, ArchfiendDeathLord.RewardChoice.Archfiend_DeathLord))
+            && Part("WRATH_OF_NULGATH", 9558, F, () => Has("Wrath of Nulgath"), () => RavWrathOfNulgath.GetSword())
+            && Merge("ANCIENT_SHOGUN", 9558, "Ancient Shogun Armor", i => RavDilligasMerge.BuyAllMerge(i))
+            && TurnIn(9558, "Wrath of Nulgath", "Void Avenger Scythe", "Ancient Shogun Armor", "Archfiend DeathLord",
+                "Doomblade of Destruction")
+            // ---- 9559 The Fiend Shard's Finale (Roentgenium comes from STEP4A_VHL; skip rule above) ----
+            && Part("FINALE_MATERIALS", 9559, B,
+                () => Has("Tainted Gem", 750) && Has("Dark Crystal Shard", 400) && Has("Diamond of Nulgath", 1000)
+                    && Has("Gem of Nulgath", 300) && Has("Unidentified 13", 13) && Has("Blood Gem of the Archfiend", 100)
+                    && Has("Totem of Nulgath", 60),
+                () =>
+                {
+                    // Official order (Crag & Bamboozle owners prefarm diamonds for the BG / U13 exchanges).
+                    if (core.CheckInventory(Nation.CragName))
+                    {
+                        Nation.FarmDiamondofNulgath(1000);
+                        Nation.FarmTotemofNulgath(60);
+                        Nation.FarmBloodGem(100);
+                        Nation.FarmUni13(13);
+                        Nation.FarmDiamondofNulgath(1000);
+                        Nation.FarmTaintedGem(750);
+                        Nation.FarmDarkCrystalShard(400);
+                        Nation.FarmGemofNulgath(300);
+                    }
+                    else
+                    {
+                        Nation.FarmUni13(13);
+                        Nation.FarmTaintedGem(750);
+                        Nation.FarmDarkCrystalShard(400);
+                        Nation.FarmDiamondofNulgath(1000);
+                        Nation.FarmTotemofNulgath(60);
+                        Nation.FarmGemofNulgath(300);
+                        Nation.FarmBloodGem(100);
+                    }
+                })
+            && TurnIn(9559, "Tainted Gem", "Dark Crystal Shard", "Diamond of Nulgath", RoentgeniumName,
+                "Gem of Nulgath", "Unidentified 13", "Blood Gem of the Archfiend", "Totem of Nulgath")
+            // ---- 9560 Ravenous: Gluttonous Maw (fiendshard shop 2411) ----
+            && RunSoloOkStep($"{P}_9560_EXPERIENCE", () => isDoneOrWaiting() || Bot.Player.Level >= 100, () =>
+            {
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
+                SetClass(ClassType.Farm);
+                Farm.Experience();
+                EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
+            })
+            && RunCoordinatedTurnInStep($"{P}_9560_TURNIN",
+                () => isDoneOrWaiting() || QDone(9560),
+                () => isDoneOrWaiting() || QDone(9560),
+                () =>
+                {
+                    core.AddDrop("Gluttonous Maw");
+                    if (!core.CheckInventory("Gluttonous Maw"))
+                        Adv.BuyItem("fiendshard", 2411, "Gluttonous Maw");
+                    core.ChainComplete(9560);
+                    if (QDone(9560))
+                        core.Logger("Enhancement Unlocked: Ravenous");
+                });
     }
 
     private bool RunStep4AHollowbornReapersScythe()
