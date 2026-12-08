@@ -104,6 +104,10 @@ public class ArmyFarmerJoeDoAll
     private static readonly Core7DD DD = new();
     // Lament's Heart of the Sun; the type reaches AFJ through the UnlockForgeEnhancements.cs include.
     private static readonly ThirdSpell TSS = new();
+    // Avarice's Indulgence/Penance farms; also reached through the UnlockForgeEnhancements.cs include.
+    private static readonly HeadoftheLegionBeast HOTLB = new();
+    // Elysium's Archfiend Essence Fragments; same include.
+    private static readonly NulgathDemandsWork NDW = new();
     private static readonly CoreNation Nation = new();
     private static readonly CoreNSOD NSoD = new();
     // Types reach AFJ through the existing includes (CoreYnR.cs); never add a //cs_include already reachable.
@@ -15520,36 +15524,30 @@ public class ArmyFarmerJoeDoAll
     }
 
     #region Step 3B: Yami no Ronin chain (coordinated)
-    // CoreYnR: Yami no Ronin (7408) = Blademaster Sword Scroll + Yokai Sword Scroll.
-    private bool RunStep3BYnRChain()
+    // Blademaster Sword Scroll (CoreYnR.BlademasterSwordScroll) as synced Army steps. Used by Yami no Ronin
+    // (3B) and again by Elysium (4A), which needs a second scroll. Official uses the dodge class for the Lich
+    // Lord only because it solos.
+    private bool RunBlademasterSwordScrollSteps(string prefix, Func<bool> hasScroll)
     {
         CoreBots core = CoreBots.Instance;
-        bool HasBMScroll() => HasYnR() || core.CheckInventory("Blademaster Sword Scroll", toInv: false);
-        bool HasYokaiScroll() => HasYnR() || core.CheckInventory("Yokai Sword Scroll", toInv: false);
         // Route per account, exactly as CoreYnR.BlademasterSwordScroll decides (it ignores its nonLegion argument):
         // Fail to the King (793) done -> The Path to Power (7443), else Legion Sword Training (7410).
         bool IsLegion() => core.isCompletedBefore(793, log: false);
         int BMQuest() => IsLegion() ? 7443 : 7410;
-        bool NeedsLegionBM() => !HasBMScroll() && IsLegion();
-        bool NeedsNonLegionBM() => !HasBMScroll() && !IsLegion();
-        // 7445 requires "Shadow Katana Blade" (QuestData.json); CoreYnR checks "Shadow Blade Katana", a name
-        // that does not exist, so it re-forged the katana every time.
-        bool NeedsKatana() => !HasYokaiScroll() && !core.CheckInventory("Shadow Katana Blade");
-        bool NeedsFoldedSteel() => NeedsKatana() && !core.CheckInventory("Folded Steel");
+        bool NeedsLegionBM() => !hasScroll() && IsLegion();
+        bool NeedsNonLegionBM() => !hasScroll() && !IsLegion();
+        bool HasBMScroll() => hasScroll();
 
         bool Hunt(string step, int questId, Func<int>? questOf, string map, string monster, string item, int quant,
             ClassType role, Func<bool> needed, string? cell = null, string? pad = null) =>
-            RunCoordinatedHuntStep($"STEP3B_YNR_{step}", questId, map, monster, item, quant, isTemp: false,
+            RunCoordinatedHuntStep($"{prefix}_{step}", questId, map, monster, item, quant, isTemp: false,
                 role: role, cell: cell, pad: pad, acceptQuest: questOf == null, checkBankAlso: false,
                 beforeHunt: questOf == null ? null : c => c.EnsureAccept(questOf()), isEnabled: needed);
 
         bool GroupFarm(string step, ClassType role, Func<bool> isDone, Action farm) =>
-            RunGroupFarmStep($"STEP3B_YNR_{step}", role, isDone, farm);
+            RunGroupFarmStep($"{prefix}_{step}", role, isDone, farm);
 
-        return RunCoordinatedStoryChain("STEP3B_YNR_DARKALLY", DarkAllySteps(),
-                isEnabled: () => !HasYnR() && !core.isCompletedBefore(7428, log: false))
-            // Blademaster Sword Scroll. Official uses the dodge class for the Lich Lord only because it solos.
-            && Hunt(
+        return Hunt(
                 "BM_SAPPHIRE_ORB_LEGION",
                 0,
                 BMQuest,
@@ -15575,7 +15573,7 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureAccept(7443);
                     Legion.FarmLegionToken(17500);
                 })
-            && RunSoloOkStep("STEP3B_YNR_BM_MEDITATION",
+            && RunSoloOkStep($"{prefix}_BM_MEDITATION",
                 () => !NeedsLegionBM() || core.CheckInventory("Meditation"),
                 () => FarmMeditationForBlademasterScroll(core))
             && Hunt(
@@ -15623,14 +15621,14 @@ public class ArmyFarmerJoeDoAll
                 NeedsNonLegionBM
             )
             // Dage PvP: each account in its own room (see RunDagePvPInOwnRoom).
-            && RunSoloOkStep("STEP3B_YNR_BM_DAGE_PVP",
+            && RunSoloOkStep($"{prefix}_BM_DAGE_PVP",
                 () => !NeedsNonLegionBM() || HasDagePvPRewards(400, 50, 1000),
                 () =>
                 {
                     core.EnsureAccept(7410);
                     RunDagePvPInOwnRoom(400, 50, 1000);
                 })
-            && RunCoordinatedTurnInStep("STEP3B_YNR_BM_TURNIN",
+            && RunCoordinatedTurnInStep($"{prefix}_BM_TURNIN",
                 HasBMScroll,
                 HasBMScroll,
                 () =>
@@ -15643,7 +15641,35 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureAccept(quest);
                     core.EnsureComplete(quest);
                     Bot.Wait.ForPickup("Blademaster Sword Scroll");
-                })
+                });
+    }
+
+    // CoreYnR: Yami no Ronin (7408) = Blademaster Sword Scroll + Yokai Sword Scroll.
+    private bool RunStep3BYnRChain()
+    {
+        CoreBots core = CoreBots.Instance;
+        bool HasBMScroll() => HasYnR() || core.CheckInventory("Blademaster Sword Scroll", toInv: false);
+        bool HasYokaiScroll() => HasYnR() || core.CheckInventory("Yokai Sword Scroll", toInv: false);
+        // Route per account, exactly as CoreYnR.BlademasterSwordScroll decides (it ignores its nonLegion argument):
+        // Fail to the King (793) done -> The Path to Power (7443), else Legion Sword Training (7410).
+        bool IsLegion() => core.isCompletedBefore(793, log: false);
+        // 7445 requires "Shadow Katana Blade" (QuestData.json); CoreYnR checks "Shadow Blade Katana", a name
+        // that does not exist, so it re-forged the katana every time.
+        bool NeedsKatana() => !HasYokaiScroll() && !core.CheckInventory("Shadow Katana Blade");
+        bool NeedsFoldedSteel() => NeedsKatana() && !core.CheckInventory("Folded Steel");
+
+        bool Hunt(string step, int questId, Func<int>? questOf, string map, string monster, string item, int quant,
+            ClassType role, Func<bool> needed, string? cell = null, string? pad = null) =>
+            RunCoordinatedHuntStep($"STEP3B_YNR_{step}", questId, map, monster, item, quant, isTemp: false,
+                role: role, cell: cell, pad: pad, acceptQuest: questOf == null, checkBankAlso: false,
+                beforeHunt: questOf == null ? null : c => c.EnsureAccept(questOf()), isEnabled: needed);
+
+        bool GroupFarm(string step, ClassType role, Func<bool> isDone, Action farm) =>
+            RunGroupFarmStep($"STEP3B_YNR_{step}", role, isDone, farm);
+
+        return RunCoordinatedStoryChain("STEP3B_YNR_DARKALLY", DarkAllySteps(),
+                isEnabled: () => !HasYnR() && !core.isCompletedBefore(7428, log: false))
+            && RunBlademasterSwordScrollSteps("STEP3B_YNR", HasBMScroll)
             // Yokai Sword Scroll (7445): Orochi scales, Darkened Essence, Oni Skull Charm, Shadow Katana Blade.
             && Hunt(
                 "YOKAI_OROCHI_SCALES",
@@ -17389,10 +17415,8 @@ public class ArmyFarmerJoeDoAll
 
         var capeSteps = new (string Objective, int QuestId, Action UnlockAction)[]
         {
+            // Fallback only: the base cape is unlocked by the synced Step 3A forge steps.
             ("STEP3C_FORGE_CAPE_BASE", 8758, () => ForgeUnlock.ForgeCapeEnhancement()),
-            ("STEP3C_FORGE_CAPE_ABSOLUTION", 8743, () => ForgeUnlock.Absolution()),
-            ("STEP3C_FORGE_CAPE_VAINGLORY", 8744, () => ForgeUnlock.Vainglory()),
-            ("STEP3C_FORGE_CAPE_AVARICE", 8745, () => ForgeUnlock.Avarice()),
         };
 
         ApplySubgroupRoomSettings(4);
@@ -17435,7 +17459,13 @@ public class ArmyFarmerJoeDoAll
             ApplyArmyRoomSettings();
         }
 
-        if (!RunStep3CForgeCapePenitence() || !RunStep3CForgeCapeLament())
+        if (
+            !RunStep3CForgeCapeAbsolution()
+            || !RunStep3CForgeCapeVainglory()
+            || !RunStep3CForgeCapeAvarice()
+            || !RunStep3CForgeCapePenitence()
+            || !RunStep3CForgeCapeLament()
+        )
             return false;
 
         // Restore best boost Armor after /sloth (HazMat Suit used in Lament) and reset enhancement cache
@@ -17444,6 +17474,179 @@ public class ArmyFarmerJoeDoAll
         EnsureBestStaticBoostGearEquipped();
         _lastSmartEnhancedClass = null;
         return !Bot.ShouldExit;
+    }
+
+    // Absolution (8743): Level 90, Good/Blacksmithing rep (earlier steps), 150 Slimed Sigil from Plague
+    // Spreaders and two /therift buys. All mundane: solo-ok step with helpers, default room.
+    private bool RunStep3CForgeCapeAbsolution()
+    {
+        CoreBots core = CoreBots.Instance;
+        return RunSoloOkStep("STEP3C_FORGE_CAPE_ABSOLUTION", () => core.isCompletedBefore(8743, log: false), () =>
+        {
+            SetClass(ClassType.Farm);
+            ForgeUnlock.Absolution();
+        });
+    }
+
+    // Vainglory (8744) split from ForgeUnlock.Vainglory: the five Awe relics come from Ultra Akriloth, Carnax,
+    // Ultra Blood Titan, ULTRA Alteon and Mutated Void Dragon; each fragment farm is a synced Army fight
+    // (same steps Awescended uses for the Armor of Awe).
+    private bool RunStep3CForgeCapeVainglory()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 8744;
+        const string P = "STEP3C_FORGE_CAPE_VAINGLORY";
+        string[] relics = { "Pauldron Relic", "Breastplate Relic", "Vambrace Relic", "Gauntlet Relic", "Greaves Relic" };
+        bool Needed() => !core.isCompletedBefore(Q, log: false);
+        bool HasAllRelics() => relics.All(r => core.CheckInventory(r, toInv: false));
+        // CoreAwe.GetAweRelic: Guardians buy their pass at Blade of Awe rank 5, everyone else at rank 10.
+        int AweRank() => IsAweGuardian() ? 5 : 10;
+
+        if (Army.AllPlayersSatisfy($"{P}_ALL_DONE", () => !Needed()))
+            return !Bot.ShouldExit;
+
+        bool Relic(string part, int legendQuest, int fragments, int shards, string map, string monster) =>
+            RunAweRelicSteps(P, part, legendQuest, fragments, shards, map, monster, Needed);
+
+        return RunSoloOkStep($"{P}_BOA_REP",
+                () => !Needed() || HasAllRelics() || Farm.FactionRank("Blade of Awe") >= AweRank(),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    Farm.BladeofAweREP(AweRank(), false);
+                })
+            && Relic("Pauldron", 4160, 15, 15, "gravestrike", "Ultra Akriloth")
+            && Relic("Breastplate", 4163, 10, 10, "aqlesson", "Carnax")
+            && Relic("Vambrace", 4166, 15, 15, "bloodtitan", "Ultra Blood Titan")
+            && Relic("Gauntlet", 4169, 25, 5, "alteonbattle", "ULTRA Alteon")
+            && Relic("Greaves", 4172, 10, 15, "bosschallenge", "Mutated Void Dragon")
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            {
+                UnbankIfOwned(relics);
+                core.EnsureAccept(Q);
+                core.EnsureComplete(Q);
+                if (!Needed())
+                    core.Logger("Enhancement Unlocked: Vainglory");
+            });
+    }
+
+    // Avarice (8745) split from ForgeUnlock.Avarice: the Seven Circles story (Luxuria, Gluttony, Avarice,
+    // Wrath, Violence's Gatekeeper, Geryon, Violence, Treachery, The Beast) is a synced story chain; the
+    // 50 Indulgence / 50 Penance farms are mundane solo-ok steps (default room, finished accounts help).
+    private bool RunStep3CForgeCapeAvarice()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 8745;
+        const string P = "STEP3C_FORGE_CAPE_AVARICE";
+        bool Needed() => !core.isCompletedBefore(Q, log: false);
+
+        if (Army.AllPlayersSatisfy($"{P}_ALL_DONE", () => !Needed()))
+            return !Bot.ShouldExit;
+
+        const string sc = "sevencircles", scw = "sevencircleswar";
+        const ClassType B = ClassType.Boss;
+        CoordinatedStoryStep[] story =
+        {
+            StoryKill(7968, sc, "Limbo Guard"),
+            StoryKill(7969, sc, "Luxuria Guard"),
+            StoryCellHunt(7970, sc, ClassType.Farm,
+                ("r2", "Left", "Limbo Guard", "Aura of Happiness", 4),
+                ("r2", "Left", "Limbo Guard", "Aura of Power", 1),
+                ("r3", "Left", "Luxuria Guard", "Aura of Pleasure", 1)),
+            StoryKill(7971, sc, "Luxuria", B),
+            StoryMapItem(7972, sc, 8206, 3),
+            StoryKill(7973, sc, "Gluttony Guard"),
+            StoryKill(7974, sc, "Gluttony", B),
+            StoryKill(7975, sc, "Avarice Guard"),
+            StoryHunt(7976, sc, ClassType.Farm, null,
+                ("Limbo Guard", "Limbo Guards Defeated", 2),
+                ("Luxuria Guard", "Lust Guards Defeated", 2),
+                ("Gluttony Guard", "Gluttony Guard Defeated", 1),
+                ("Avarice Guard", "Avarice Guards Defeated", 2)),
+            StoryKill(7977, sc, "Avarice", B),
+            StoryKill(7979, scw, "Wrath Guard"),
+            StoryKill(7980, scw, "Wrath Guard"),
+            StoryKill(7981, scw, "Wrath Guard"),
+            StoryKill(7982, scw, "Wrath", B),
+            StoryKill(7983, scw, "Heresy Guard"),
+            StoryKill(7984, scw, "Violence's Gatekeeper", B),
+            StoryKill(7985, scw, "Violence Guard"),
+            StoryKill(7986, scw, "Geryon", B),
+            StoryKill(7987, scw, "Violence", B),
+            StoryKill(7988, scw, "Treachery Guard"),
+            StoryKill(7989, scw, "Treachery", B),
+            StoryCellHunt(7990, scw, B, ("r17", "Left", "The Beast", "The Beast Defeated", 1)),
+        };
+
+        return RunCoordinatedStoryChain($"{P}_SEVEN_CIRCLES", story, isEnabled: Needed,
+                "Indulgence", "Essence of Treachery", "Essence of Violence", "Souls of Heresy", "Essence of Wrath")
+            && RunSoloOkStep($"{P}_INDULGENCE",
+                () => !Needed() || core.CheckInventory("Indulgence", 50, toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    HOTLB.Indulgence(50);
+                })
+            && RunSoloOkStep($"{P}_PENANCE",
+                () => !Needed() || core.CheckInventory("Penance", 50, toInv: false),
+                () =>
+                {
+                    SetClass(ClassType.Farm);
+                    FarmPenance(50);
+                })
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            {
+                UnbankIfOwned("Indulgence", "Penance");
+                core.EnsureAccept(Q);
+                core.EnsureComplete(Q);
+                if (!Needed())
+                    core.Logger("Enhancement Unlocked: Avarice");
+            });
+    }
+
+    // HeadoftheLegionBeast.Penance with one fix: CoreBots.GetShopItems opens shop 1984 straight from the
+    // Souls of Heresy combat cell, and the server ignores the shop load while monsters keep aggro (2026-12-08:
+    // P5/P7 lost 8 min on "Failed to load shop 1984"). Here every merge leaves combat first (JumpWait).
+    // Same batches as the official: 20 Penance per full stack of 300 Souls, 1 of each essence per Penance.
+    private void FarmPenance(int quant)
+    {
+        CoreBots core = CoreBots.Instance;
+        const string penance = "Penance";
+        UnbankIfOwned(penance, "Essence of Wrath", "Essence of Violence", "Essence of Treachery", "Souls of Heresy");
+        core.AddDrop(penance, "Essence of Wrath", "Essence of Violence", "Essence of Treachery", "Souls of Heresy");
+        core.FarmingLogger(penance, quant);
+
+        int failedMerges = 0;
+        while (!Bot.ShouldExit && !core.CheckInventory(penance, quant))
+        {
+            int batch = Math.Min(quant - Bot.Inventory.GetQuantity(penance), 20);
+            HOTLB.EssenceWrath(batch);
+            HOTLB.EssenceViolence(batch);
+            HOTLB.EssenceTreachery(batch);
+            HOTLB.SoulsHeresy(batch * 15);
+            if (Bot.ShouldExit)
+                return;
+
+            int before = Bot.Inventory.GetQuantity(penance);
+            core.JumpWait();
+            core.BuyItem("sevencircleswar", 1984, penance, batch);
+            Bot.Wait.ForPickup(penance);
+            if (Bot.Inventory.GetQuantity(penance) > before)
+            {
+                failedMerges = 0;
+                continue;
+            }
+
+            // Materials stay in the bag, so the next pass goes straight back to the merge.
+            failedMerges++;
+            core.Logger($"Penance merge failed ({failedMerges}); rejoining /sevencircleswar before retrying.");
+            if (failedMerges >= 3)
+            {
+                core.Join("whitemap");
+                failedMerges = 0;
+            }
+            Bot.Sleep(3000);
+        }
     }
 
     // Penitence (8822) split from ForgeUnlock.Penitence: one whole-chain objective let every account run
@@ -18978,45 +19181,135 @@ public class ArmyFarmerJoeDoAll
 
         if (!Army.AllPlayersSatisfy("STEP4A_VALIANCE_ALL_DONE", IsValianceDone))
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP4A_VALIANCE_UNLOCK",
-                        IsValianceDone,
-                        () =>
-                        {
-                            if (IsValianceDone())
-                                return;
-
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                            ForgeUnlock.HerosValiance();
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+            if (!RunStep4AValianceMaterials(IsValianceDone))
+                return false;
         }
         else if (!Army.SyncArmy("STEP4A_VALIANCE_SKIP"))
             return false;
 
         _lastSmartEnhancedClass = null;
         return !Bot.ShouldExit;
+    }
+
+    // ForgeUnlock.HerosValiance split. 8741 only needs Gravelyn's DoomFire Token + ArchPaladin Armor
+    // (QuestData.json); the armor is a 100k gold buy after "Sacred Magic: Eden" (5470, wiki). The official
+    // also runs Fire Champion's Armor, DoT, Drakath, LoO and the Eternity Blade, which 8741 does not ask for,
+    // and returns early without the LoO chain (7165). The DoomFire Token bosses (Doom Overlord, Sepulchuroth,
+    // Shadow of the Past...) are synced fights, as in VDK (VDK's helm turn-in uses its token up).
+    private bool RunStep4AValianceMaterials(Func<bool> isValianceDone)
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 8741;
+        const string P = "STEP4A_VALIANCE";
+        const int TokenId = 37033; // Gravelyn's DoomFire Token
+        bool Needed() => !isValianceDone();
+        bool HasToken() => !Needed() || core.CheckInventory(TokenId, 1, toInv: false);
+        bool TokenPartDone(string item) => HasToken() || core.CheckInventory(item, toInv: false);
+
+        void SubQuest(int questId, Action kill, string reward)
+        {
+            core.AddDrop(reward);
+            core.EnsureAccept(questId);
+            kill();
+            core.EnsureComplete(questId);
+            Bot.Wait.ForPickup(reward);
+        }
+
+        bool Fight(string step, string map, string monster, Func<bool> done, Action work,
+            ClassType role = ClassType.Boss) =>
+            RunCoordinatedCombatStep($"{P}_{step}", done, done, monster, role, () =>
+            {
+                if (!done())
+                    work();
+            }, targetMap: map);
+
+        return RunSoloOkStep($"{P}_TOKEN_STORIES",
+                () => HasToken() || (core.isCompletedBefore(2128, log: false) && core.isCompletedBefore(5451, log: false)),
+                () =>
+                {
+                    // Same prerequisites as VDK's Sepulchure's Original Helm (easy old bosses at this level).
+                    core.ChangeAlignment(Alignment.Evil);
+                    SetClass(ClassType.Solo);
+                    DWCore.AQWZombies();
+                    ToDCore.MysteriousDungeon();
+                    for (int quest = 5446; quest <= 5451; quest++)
+                    {
+                        if (core.isCompletedBefore(quest, log: false))
+                            continue;
+                        core.EnsureAccept(quest);
+                        core.EnsureComplete(quest);
+                    }
+                })
+            // Gravelyn's Blessing: 5455 with Necrotic Sword of Doom, else 5457 (Doom Overlord, 666k HP).
+            && Fight("TOKEN_GRAVELYNS_BLESSING", "necrodungeon", "*", () => TokenPartDone("Gravelyn's Blessing"), () =>
+            {
+                if (core.CheckInventory("Necrotic Sword of Doom"))
+                {
+                    core.EnsureAccept(5461);
+                    core.ChainComplete(5455);
+                    Bot.Wait.ForPickup("Gravelyn's Blessing");
+                    return;
+                }
+                Farm.EvilREP(10);
+                SubQuest(5457, () => core.HuntMonsterMapID("necrodungeon", 9, "Essence of the Doomlord", log: false),
+                    "Gravelyn's Blessing");
+            })
+            && Fight("TOKEN_DOOMED_MEMORIES", "swordhavenfalls", "*", () => TokenPartDone("Painful Memory Bubble"),
+                () => SubQuest(5458, () => core.KillMonster("swordhavenfalls", "r10", "Left", 1, "Doomed Memories"),
+                    "Painful Memory Bubble"))
+            && Fight("TOKEN_SEPULCHUROTH", "shadowstrike", "Sepulchuroth", () => TokenPartDone("Burning Passion Flame"),
+                () => SubQuest(5459,
+                    () => core.HuntMonster("shadowstrike", "Sepulchuroth", "Sepulchuroth's Undying Flame"),
+                    "Burning Passion Flame"))
+            && Fight("TOKEN_SHADOW_OF_THE_PAST", "shadowfall", "Shadow of the Past",
+                () => TokenPartDone("Father's Sorrowful Tear"),
+                () => SubQuest(5460, () => core.HuntMonster("shadowfall", "Shadow of the Past", "Father's Anger"),
+                    "Father's Sorrowful Tear"))
+            && Fight("TOKEN_EMPOWERED_ESSENCE", "shadowrealmpast", "*",
+                () => HasToken() || core.CheckInventory("Empowered Essence", 13, toInv: false),
+                () =>
+                {
+                    core.EnsureAccept(5461);
+                    core.AddDrop("Empowered Essence");
+                    core.KillMonster("shadowrealmpast", "Enter", "Spawn", "*", "Empowered Essence", 13, isTemp: false);
+                },
+                ClassType.Farm)
+            && RunCoordinatedTurnInStep($"{P}_TOKEN_TURNIN", HasToken, HasToken, () =>
+            {
+                UnbankIfOwned("Gravelyn's Blessing", "Painful Memory Bubble", "Empowered Essence",
+                    "Burning Passion Flame", "Father's Sorrowful Tear");
+                SubQuest(5461, () => { }, "Gravelyn's DoomFire Token");
+            })
+            && RunSoloOkStep($"{P}_AP_ARMOR_PREP",
+                () => !Needed() || core.CheckInventory("ArchPaladin Armor", toInv: false)
+                    || (core.isCompletedBefore(5470, log: false) && Bot.Player.Gold >= 100000),
+                () =>
+                {
+                    if (!core.isCompletedBefore(5470, log: false))
+                    {
+                        core.Logger("ArchPaladin Armor needs \"Sacred Magic: Eden\" (5470); running the official AP chain.");
+                        new ArchPaladin().GetAP(false, true);
+                    }
+                    SetClass(ClassType.Farm);
+                    Farm.Gold(100000);
+                })
+            // /darkthronehub has a room limit of 1: a buy barrier like BRACKET70_AP_BUY.
+            && RunCoordinatedTurnInStep($"{P}_AP_ARMOR_BUY",
+                () => !Needed() || core.CheckInventory("ArchPaladin Armor", toInv: false),
+                () => !Needed() || core.CheckInventory("ArchPaladin Armor", toInv: false),
+                () =>
+                {
+                    core.AddDrop("ArchPaladin Armor");
+                    Adv.BuyItem("darkthronehub", 1303, "ArchPaladin Armor");
+                })
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            {
+                UnbankIfOwned("Gravelyn's DoomFire Token", "ArchPaladin Armor");
+                core.EnsureAccept(Q);
+                core.EnsureComplete(Q);
+                if (!Needed())
+                    core.Logger("Enhancement Unlocked: Hero's Valiance");
+            });
     }
 
     private bool RunStep4ARavenousAndInfernalArchFiend()
@@ -19054,39 +19347,17 @@ public class ArmyFarmerJoeDoAll
 
         if (!Army.AllPlayersSatisfy("STEP4A_RAVENOUS_ALL_DONE", IsRavenousDoneOrWaiting))
         {
-            ApplySubgroupRoomSettings(4);
-            try
-            {
-                if (
-                    !RunCooperativeObjective(
-                        "STEP4A_RAVENOUS_UNLOCK",
-                        IsRavenousDoneOrWaiting,
-                        () =>
-                        {
-                            if (IsRavenousDoneOrWaiting())
-                                return;
-
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
+            // Prime Fiend Shard story = dozens of official Nation farms (PrimeFiendShard.Storyline). Army group
+            // farm in the default room (Boss composition, finished accounts help), like the ArchFiend Nation farms,
+            // instead of 4-per-room subgroups where each account drifted alone.
+            if (
+                !RunGroupFarmStep("STEP4A_RAVENOUS_UNLOCK", ClassType.Boss, IsRavenousDoneOrWaiting, () =>
+                    {
+                        if (!IsRavenousDoneOrWaiting())
                             ForgeUnlock.Ravenous();
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                        }
-                    )
-                )
-                    return false;
-            }
-            finally
-            {
-                ApplyArmyRoomSettings();
-            }
+                    })
+            )
+                return false;
         }
         else if (!Army.SyncArmy("STEP4A_RAVENOUS_SKIP"))
             return false;
@@ -19118,23 +19389,10 @@ public class ArmyFarmerJoeDoAll
         CoreBots core = CoreBots.Instance;
         bool HasScythe() => core.CheckInventory("Hollowborn Reaper's Scythe", 1, toInv: false);
 
-        return RunCooperativeObjective(
-            "STEP4A_HOLLOWBORN_SCYTHE",
-            HasScythe,
-            () =>
-            {
-                if (HasScythe())
-                    return;
-
-                PrepareCombatLoadoutForArmy(ClassType.Solo);
-                SRM.BuyAllMerge("Hollowborn Reaper's Scythe");
-            },
-            (targetPlayerNumber, targetPlayerName) =>
-            {
-                Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-            },
-            prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Solo)
-        );
+        // The merge farms Death in /shadowattack (Death's Oversight / Death's Scythe): Army group farm with the
+        // Boss composition (finished accounts help) instead of the Solo class per account.
+        return RunGroupFarmStep("STEP4A_HOLLOWBORN_SCYTHE", ClassType.Boss, HasScythe,
+            () => SRM.BuyAllMerge("Hollowborn Reaper's Scythe"));
     }
     #endregion Step 4A: Forge Weapons & Gear
 
@@ -19456,70 +19714,15 @@ public class ArmyFarmerJoeDoAll
         }
 
         // ---- 8042 Awe-scention: Armor of Awe + Helm of Awe (relics from Ultra bosses, CoreAwe.GetAweRelic) ----
-        bool guardian = IsAweGuardian();
         const string legendPass = "Legendary Awe Pass",
             guardianPass = "Guardian Awe Pass",
             armorPass = "Armor of Awe Pass";
-        string RelicPass(bool pauldron) =>
-            guardian ? guardianPass : (core.IsMember && !pauldron) ? legendPass : armorPass;
         bool NeedArmorOfAwe() => Need8042Item("Armor of Awe");
         bool NeedHelmOfAwe() => Need8042Item("Helm of Awe");
 
-        bool Relic(
-            string part,
-            int legendQuest,
-            int fragments,
-            int shards,
-            string map,
-            string monster,
-            Func<bool> needGear
-        )
-        {
-            bool pauldron = part == "Pauldron";
-            string relic = $"{part} Relic", fragment = $"{part} Fragment", shard = $"{part} Shard";
-            string pass = RelicPass(pauldron);
-            // Official: Pauldron uses 4162 (Armor of Awe Pass) for members too; the others Legend/Guardian/base.
-            int questId = pauldron
-                ? (guardian ? 4161 : 4162)
-                : guardian ? legendQuest + 1 : core.IsMember ? legendQuest : legendQuest + 2;
-            bool NeedRelic() => needGear() && !Has(relic);
-            return Solo(
-                $"{part.ToUpperInvariant()}_PASS",
-                () => !NeedRelic() || Has(fragment, fragments) || Has(pass),
-                () =>
-                {
-                    if (pass == guardianPass)
-                        core.BuyItem("tower", 53, 29403, shopItemID: 18569);
-                    else if (pass == legendPass)
-                        core.BuyItem("museum", 1130, 29402, shopItemID: 18580);
-                    else
-                        core.BuyItem("museum", 1130, 29404, shopItemID: 18579);
-                }
-            )
-                && RunArmyQuestFarm(
-                    $"STEP4A_AWE_{part.ToUpperInvariant()}_FRAGMENT",
-                    map,
-                    NeedRelic,
-                    fragment,
-                    fragments,
-                    questId,
-                    0,
-                    () =>
-                    {
-                        core.AddDrop(shard);
-                        UnbankIfOwned(pass);
-                        if (map == "doomvaultb")
-                            core.KillMonster(map, "r26", "Left", monster, shard, shards, false);
-                        else
-                            core.HuntMonster(map, monster, shard, shards, false);
-                    }
-                )
-                && Solo($"{part.ToUpperInvariant()}_RELIC", () => !NeedRelic(), () =>
-                {
-                    UnbankIfOwned(fragment);
-                    core.BuyItem("museum", 1129, relic);
-                });
-        }
+        bool Relic(string part, int legendQuest, int fragments, int shards, string map, string monster,
+            Func<bool> needGear) =>
+            RunAweRelicSteps("STEP4A_AWE", part, legendQuest, fragments, shards, map, monster, needGear);
 
         if (!Relic("Pauldron", 4160, 15, 15, "gravestrike", "Ultra Akriloth", NeedArmorOfAwe)
             || !Relic("Breastplate", 4163, 10, 10, "aqlesson", "Carnax", NeedArmorOfAwe)
@@ -19767,42 +19970,51 @@ public class ArmyFarmerJoeDoAll
                     )
                 )
                     return false;
-
-                if (
-                    !RunCooperativeObjective(
-                        "STEP4A_ELYSIUM_UNLOCK",
-                        IsElysiumDone,
-                        () =>
-                        {
-                            if (IsElysiumDone())
-                                return;
-
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                            ForgeUnlock.Elysium();
-                        },
-                        (targetPlayerNumber, targetPlayerName) =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Solo);
-                        },
-                        prepareForCombat: () =>
-                        {
-                            ApplyCurrentArmyRoomSettings();
-                            PrepareCombatLoadoutForArmy(ClassType.Solo);
-                        }
-                    )
-                )
-                    return false;
             }
             finally
             {
                 ApplyArmyRoomSettings();
             }
+
+            // Outside the 4-per-room block: group farms stay in the Army default room, fights use the map cap.
+            if (!RunStep4AElysiumMaterials(IsElysiumDone))
+                return false;
         }
         else if (!Army.SyncArmy("STEP4A_ELYSIUM_SKIP"))
             return false;
 
         return !Bot.ShouldExit;
+    }
+
+    // ForgeUnlock.Elysium split (8821 needs 15 Bones from the Void Realm, a Blademaster Sword Scroll, 3 Archfiend
+    // Essence Fragments and The Divine Will, QuestData.json). The whole official call let each account run the
+    // Void Aura bosses, the Blademaster bosses (Legion Lich Lord, Ultra Aeacus...) and Nulgath farms alone.
+    // Now: Bones and NDW are Army group farms (Boss composition, like the ArchFiend Void Auras/Blood Gems),
+    // the scroll reuses the synced YnR steps. Awescended (official calls GetAwe) is not a requirement.
+    private bool RunStep4AElysiumMaterials(Func<bool> isElysiumDone)
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 8821;
+        const string P = "STEP4A_ELYSIUM";
+        bool Needed() => !isElysiumDone();
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+
+        return RunGroupFarmStep($"{P}_BONES_VOID_REALM", ClassType.Boss,
+                () => !Needed() || Has("Bones from the Void Realm", 15),
+                () => NSoD.BonesVoidRealm(15))
+            && RunBlademasterSwordScrollSteps($"{P}_BM", () => !Needed() || Has("Blademaster Sword Scroll"))
+            && RunGroupFarmStep($"{P}_ARCHFIEND_ESSENCE", ClassType.Boss,
+                () => !Needed() || Has("Archfiend Essence Fragment", 3),
+                () => NDW.NDWQuest(new[] { "Archfiend Essence Fragment" }, 3))
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            {
+                UnbankIfOwned("Bones from the Void Realm", "Blademaster Sword Scroll", "Archfiend Essence Fragment",
+                    "The Divine Will");
+                core.EnsureAccept(Q);
+                core.EnsureComplete(Q);
+                if (!Needed())
+                    core.Logger("Enhancement Unlocked: Elysium");
+            });
     }
     #endregion Step 4A: Celestial Past & Elysium (coordinated)
 
@@ -21866,6 +22078,56 @@ public class ArmyFarmerJoeDoAll
             },
             maxWorkAttempts: 2
         );
+    }
+
+    // One Awe relic (CoreAwe.GetAweRelic): pass buy (solo-ok), fragment farm at the Ultra boss (synced
+    // Army quest farm), relic buy. Shared by Vainglory (Forge Cape) and Awescended (Armor/Helm of Awe).
+    private bool RunAweRelicSteps(string prefix, string part, int legendQuest, int fragments, int shards,
+        string map, string monster, Func<bool> needGear)
+    {
+        CoreBots core = CoreBots.Instance;
+        const string legendPass = "Legendary Awe Pass",
+            guardianPass = "Guardian Awe Pass",
+            armorPass = "Armor of Awe Pass";
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+        bool guardian = IsAweGuardian();
+        bool pauldron = part == "Pauldron";
+        string relic = $"{part} Relic", fragment = $"{part} Fragment", shard = $"{part} Shard";
+        string pass = guardian ? guardianPass : (core.IsMember && !pauldron) ? legendPass : armorPass;
+        // Official: Pauldron uses 4162 (Armor of Awe Pass) for members too; the others Legend/Guardian/base.
+        int questId = pauldron
+            ? (guardian ? 4161 : 4162)
+            : guardian ? legendQuest + 1 : core.IsMember ? legendQuest : legendQuest + 2;
+        bool NeedRelic() => needGear() && !Has(relic);
+        string key = part.ToUpperInvariant();
+
+        return RunSoloOkStep($"{prefix}_{key}_PASS",
+                () => !NeedRelic() || Has(fragment, fragments) || Has(pass),
+                () =>
+                {
+                    PrepareCombatLoadoutForArmy(ClassType.Solo);
+                    if (pass == guardianPass)
+                        core.BuyItem("tower", 53, 29403, shopItemID: 18569);
+                    else if (pass == legendPass)
+                        core.BuyItem("museum", 1130, 29402, shopItemID: 18580);
+                    else
+                        core.BuyItem("museum", 1130, 29404, shopItemID: 18579);
+                })
+            && RunArmyQuestFarm($"{prefix}_{key}_FRAGMENT", map, NeedRelic, fragment, fragments, questId, 0, () =>
+            {
+                core.AddDrop(shard);
+                UnbankIfOwned(pass);
+                if (map == "doomvaultb")
+                    core.KillMonster(map, "r26", "Left", monster, shard, shards, false);
+                else
+                    core.HuntMonster(map, monster, shard, shards, false);
+            })
+            && RunSoloOkStep($"{prefix}_{key}_RELIC", () => !NeedRelic(), () =>
+            {
+                PrepareCombatLoadoutForArmy(ClassType.Solo);
+                UnbankIfOwned(fragment);
+                core.BuyItem("museum", 1129, relic);
+            });
     }
 
     private bool IsAweGuardian()
