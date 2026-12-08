@@ -19475,8 +19475,7 @@ public class ArmyFarmerJoeDoAll
             && TurnIn(9557, "Blood Ranger", "Envenomed Edge of Nulgath", "Essence of Nulgath",
                 "ArchFiend Enchanted Orbs", "Void Soul of Nulgath")
             // ---- 9558 The Fiend Shard's Demand ----
-            && Part("VOID_AVENGER_SCYTHE", 9558, B, () => Has("Void Avenger Scythe"),
-                () => RavVoidAvengerScythe.SkewsQuests())
+            && RunRavenousVoidAvengerScythe(() => isDoneOrWaiting() || QDone(9558) || Has("Void Avenger Scythe"))
             && Part("DOOMBLADE", 9558, B, () => Has("Doomblade of Destruction"),
                 () => NDW.NDWQuest(new[] { "Doomblade of Destruction" }))
             && Part("ARCHFIEND_DEATHLORD", 9558, B, () => Has("Archfiend DeathLord"),
@@ -19537,6 +19536,84 @@ public class ArmyFarmerJoeDoAll
                     if (QDone(9560))
                         core.Logger("Enhancement Unlocked: Ravenous");
                 });
+    }
+
+    // VoidAvengerScythe.SkewsQuests (5025 Eternal Rest) split (ravenous-split.md, phase 2): the boss drops
+    // (Blightfang, Void Dragon, Dark Sepulchure, Avatar of Desolich, Burning Witch, Wind Elemental) are synced
+    // Army hunts with the Boss composition; Nation currencies, Empowering/Juggernaut items and Void Auras are
+    // Army group farms. Same calls and order as the official.
+    private static readonly EmpoweringItems RavEmpower = new();
+    private static readonly JuggernautItemsofNulgath RavJuggernaut = new();
+
+    private bool RunRavenousVoidAvengerScythe(Func<bool> isDone)
+    {
+        CoreBots core = CoreBots.Instance;
+        const int Q = 5025;
+        const string P = "STEP4A_RAVENOUS_VAS";
+        bool Needed() => !isDone();
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+
+        bool Hunt(string step, string map, string monster, string item) =>
+            RunCoordinatedHuntStep($"{P}_{step}", Q, map, monster, item, 1, isTemp: false, role: ClassType.Boss,
+                isEnabled: Needed);
+
+        bool Group(string step, ClassType role, Func<bool> has, Action work) =>
+            RunGroupFarmStep($"{P}_{step}", role, () => !Needed() || has(), () =>
+            {
+                core.EnsureAccept(Q);
+                work();
+            });
+
+        return RunSoloOkStep($"{P}_PINES_STORY", () => !Needed() || core.isCompletedBefore(327, log: false), () =>
+            {
+                SetClass(ClassType.Farm);
+                RavVoidAvengerScythe.SnowbeardsQuests();
+                RavVoidAvengerScythe.DonnaCharmersQuests();
+            })
+            && RunSoloOkStep($"{P}_EVIL_REP", () => !Needed() || Farm.FactionRank("Evil") >= 10, () =>
+            {
+                SetClass(ClassType.Farm);
+                Farm.EvilREP();
+            })
+            && RunCoordinatedCombatStep($"{P}_BATWING_SCYTHE", () => !Needed() || Has("Batwing Scythe"),
+                () => !Needed() || Has("Batwing Scythe"), "Blightfang", ClassType.Boss, () =>
+                {
+                    core.AddDrop("Batwing Scythe");
+                    core.EnsureAccept(Q);
+                    Bot.Quests.UpdateQuest(498);
+                    core.HuntMonster("darkoviagrave", "Blightfang", "Batwing Scythe", isTemp: false);
+                    while (!Bot.ShouldExit && !core.CheckInventory("Batwing Scythe"))
+                    {
+                        core.EnsureAccept(498);
+                        core.HuntMonster("darkoviagrave", "Blightfang", "Blightfang's Skull", log: false);
+                        core.EnsureComplete(498);
+                        Bot.Wait.ForPickup("Batwing Scythe");
+                    }
+                }, targetMap: "darkoviagrave")
+            && Group("DARK_CRYSTAL", ClassType.Farm, () => Has("Dark Crystal Shard", 200),
+                () => Nation.FarmDarkCrystalShard(200))
+            && Group("DEATH_SCYTHE", ClassType.Boss, () => Has("Death Scythe of Nulgath"),
+                () => RavEmpower.EmpoweringStuff())
+            && Group("UNGODLY_REAVERS", ClassType.Boss, () => Has("Ungodly Reavers of Nulgath"),
+                () => RavJuggernaut.JuggItems(reward: JuggernautItemsofNulgath.RewardsSelection.Ungodly_Reavers_of_Nulgath))
+            && Hunt("SISYPHEAN", "dragonplane", "Wind Elemental", "Scythe of Sisyphean")
+            && Hunt("HEART_OF_THE_VOID", "void", "Void Dragon", "Heart of the Void")
+            && Hunt("ETERNAL_REST", "sepulchure", "Dark Sepulchure", "The Scythe of Eternal Rest")
+            && Group("APPROVAL", ClassType.Farm, () => Has("Nulgath's Approval", 1000),
+                () => Nation.ApprovalAndFavor(1000, 0))
+            && Hunt("DRACOLICH", "dragonheart", "Avatar of Desolich", "Dracolich Destroyer Scythe")
+            && Group("VOID_AURA", ClassType.Boss, () => Has("Void Aura", 150), () => NSoD.VoidAuras(150))
+            && Hunt("ASUKA_LETTER", "citadel", "Burning Witch", "Letter from Asuka and Tendou")
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            {
+                UnbankIfOwned("Batwing Scythe", "Dark Crystal Shard", "Death Scythe of Nulgath", "Scythe of Sisyphean",
+                    "Void Aura", "Letter from Asuka and Tendou", "Heart of the Void", "Dracolich Destroyer Scythe",
+                    "Ungodly Reavers of Nulgath", "Nulgath's Approval", "The Scythe of Eternal Rest");
+                core.AddDrop("Void Avenger Scythe");
+                core.EnsureAccept(Q);
+                core.EnsureComplete(Q);
+                Bot.Wait.ForPickup("Void Avenger Scythe");
+            });
     }
 
     private bool RunStep4AHollowbornReapersScythe()
