@@ -18146,7 +18146,7 @@ public class ArmyFarmerJoeDoAll
                 core.HuntMonster("twilightzone", "Leviathan", "Leviathan Tentacle", log: false);
             })
             // Water Elf Pearl (9302 Sparagmos Andromeda, x1): Elven Heritage Guardian + Glaucus Sage.
-            // MidnightZoneMerge hunts Venerated Wraith without the item; QuestData: Wraith Memento x8.
+            // Venerated Wraith drops Wraith Memento x8 (QuestData; MidnightZoneMerge does the same since Dec 2026).
             && QuestFarm("WATER_ELF_PEARL", "midnightzone", WaterPearlNeeded, "Water Elf Pearl", 9302, () =>
             {
                 SetClass(ClassType.Farm);
@@ -18165,7 +18165,7 @@ public class ArmyFarmerJoeDoAll
                 core.HuntMonster("abyssalzone", "The Ashray", "Ashray Artifacts", log: false);
             })
             // Dark Elf Pearl (9339 Undine's Dredge, x1 + 1 Undine Base Scrip): DeepWater Drow + Sea Voice chain.
-            // The merges hunt Necro Adipocere without the item; QuestData: Elf Adipocere x1.
+            // Necro Adipocere drops Elf Adipocere x1 (QuestData; the official merges do the same since Dec 2026).
             && QuestFarm("DARK_ELF_PEARL", "trenchobserve", DarkPearlNeeded, "Dark Elf Pearl", 9339, () =>
             {
                 SetClass(ClassType.Farm);
