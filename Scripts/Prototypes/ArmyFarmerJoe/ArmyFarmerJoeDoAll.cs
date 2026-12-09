@@ -701,8 +701,17 @@ public class ArmyFarmerJoeDoAll
         Army.EnsureFakeLevelBypass();
         System.Threading.Tasks.Task.Run(async () =>
         {
-            await System.Threading.Tasks.Task.Delay(1500);
-            Army.EnsureFakeLevelBypass();
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(1500);
+                // Skip if the script stopped or the account already left that map.
+                string? joined = map?.Split('-')[0].Trim();
+                string? current = Bot.Map?.Name?.Split('-')[0].Trim();
+                if (Bot.ShouldExit || !string.Equals(current, joined, StringComparison.OrdinalIgnoreCase))
+                    return;
+                Army.EnsureFakeLevelBypass();
+            }
+            catch { }
         });
     }
 
@@ -11628,7 +11637,18 @@ public class ArmyFarmerJoeDoAll
         return RunCoordinatedStoryChain("STEP3A_LOC_LEDGERMAYNE", steps, isEnabled: () => !IsDone());
     }
 
-    private async void LedgermayneZoneListener(dynamic packet)
+    // Same walk as the official zone listeners (WorldBoss[Template].cs), but an event handler must
+    // never throw, and the walk re-checks the map: the account can leave between packet and walk.
+    private void LedgermayneZoneListener(dynamic packet)
+    {
+        try
+        {
+            HandleLedgermayneZonePacket(packet);
+        }
+        catch { }
+    }
+
+    private void HandleLedgermayneZonePacket(dynamic packet)
     {
         if (
             Bot.ShouldExit
@@ -11658,7 +11678,19 @@ public class ArmyFarmerJoeDoAll
         else
             return;
 
-        await Task.Run(() => Bot.Player.WalkTo(x, y, 9));
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (
+                    Bot.ShouldExit
+                    || !string.Equals(Bot.Map?.Name, "ledgermayne", StringComparison.OrdinalIgnoreCase)
+                )
+                    return;
+                Bot.Player.WalkTo(x, y, 9);
+            }
+            catch { }
+        });
     }
 
     private bool Run13LoCTibicenas()

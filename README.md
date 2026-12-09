@@ -21,6 +21,8 @@ A Skua script that takes a group of **4 to 7 accounts** from **Level 1 to Level 
    * Optional: `GetBoosts`, `SuppliesViaHydra`, `SellStarterClasses`, `OutFit`, `EquipOutfit`, `PetChoice`.
 3. Start the script on every account. They find each other and start together.
 
+All clients must run on the same PC: the accounts talk to each other through small files in the Skua options folder.
+
 You can stop and restart at any time: finished steps are skipped.
 
 ---
