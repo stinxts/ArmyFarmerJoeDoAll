@@ -12754,6 +12754,24 @@ public class ArmyFarmerJoeDoAll
             UnbankIfOwned("Perfect Prism", "Unchaorrupted Sample", "Harpy Feather");
         }
 
+        // The registered turn-in only fires when the client flags the quest completable. In earthstorm the
+        // client held 5/5 Reflective Fragment without that flag, so 3184 was never turned in and P5/P7 farmed
+        // on until the StallGuard drought (2026-12-09). With the temp items held and no reward yet, turn in
+        // directly.
+        void FarmRewardWithTurnInFallback(int questId, string map, string monster, string tempItem, string reward)
+        {
+            while (!Bot.ShouldExit && !core.CheckInventory(reward))
+            {
+                core.HuntMonster(map, monster, tempItem, 5, log: false);
+                Bot.Wait.ForPickup(reward);
+                if (!core.CheckInventory(reward) && Bot.TempInv.Contains(tempItem, 5))
+                {
+                    core.EnsureComplete(questId);
+                    Bot.Wait.ForPickup(reward);
+                }
+            }
+        }
+
         if (
             !RunCoordinatedCombatStep(
                 "STEP3A_LOC_XIANG_3184",
@@ -12768,11 +12786,7 @@ public class ArmyFarmerJoeDoAll
                     core.RegisterQuests(3184);
                     try
                     {
-                        while (!Bot.ShouldExit && !core.CheckInventory("Perfect Prism"))
-                        {
-                            core.HuntMonster("earthstorm", "Shard Spinner", "Reflective Fragment", 5, log: false);
-                            Bot.Wait.ForPickup("Perfect Prism");
-                        }
+                        FarmRewardWithTurnInFallback(3184, "earthstorm", "Shard Spinner", "Reflective Fragment", "Perfect Prism");
                     }
                     finally
                     {
@@ -12795,11 +12809,7 @@ public class ArmyFarmerJoeDoAll
                     core.RegisterQuests(3185);
                     try
                     {
-                        while (!Bot.ShouldExit && !core.CheckInventory("Unchaorrupted Sample"))
-                        {
-                            core.HuntMonster("bloodtuskwar", "Chaotic Horcboar", "Vials of Blood", 5, log: false);
-                            Bot.Wait.ForPickup("Unchaorrupted Sample");
-                        }
+                        FarmRewardWithTurnInFallback(3185, "bloodtuskwar", "Chaotic Horcboar", "Vials of Blood", "Unchaorrupted Sample");
                     }
                     finally
                     {
@@ -12822,11 +12832,7 @@ public class ArmyFarmerJoeDoAll
                     core.RegisterQuests(3186);
                     try
                     {
-                        while (!Bot.ShouldExit && !core.CheckInventory("Harpy Feather"))
-                        {
-                            core.HuntMonster("bloodtuskwar", "Chaos Tigriff", "Feathers", 5, log: false);
-                            Bot.Wait.ForPickup("Harpy Feather");
-                        }
+                        FarmRewardWithTurnInFallback(3186, "bloodtuskwar", "Chaos Tigriff", "Feathers", "Harpy Feather");
                     }
                     finally
                     {
