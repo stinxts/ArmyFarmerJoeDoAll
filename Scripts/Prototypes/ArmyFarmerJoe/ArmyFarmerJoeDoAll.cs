@@ -12754,21 +12754,39 @@ public class ArmyFarmerJoeDoAll
             UnbankIfOwned("Perfect Prism", "Unchaorrupted Sample", "Harpy Feather");
         }
 
-        // The registered turn-in only fires when the client flags the quest completable. In earthstorm the
-        // client held 5/5 Reflective Fragment without that flag, so 3184 was never turned in and P5/P7 farmed
-        // on until the StallGuard drought (2026-12-09). With the temp items held and no reward yet, turn in
-        // directly.
+        // In earthstorm the quest log showed 3184 complete (5/5 Reflective Fragment) but the bot's temp
+        // inventory never reached 5, so HuntMonster(item, 5) farmed forever and nothing tried the turn-in
+        // (P5/P7, 2026-12-09). Kill one monster at a time and ask the server for the turn-in whenever the
+        // client sees it completable, and every 15s anyway: the server checks the real item count.
         void FarmRewardWithTurnInFallback(int questId, string map, string monster, string tempItem, string reward)
         {
+            DateTime lastTry = DateTime.UtcNow;
             while (!Bot.ShouldExit && !core.CheckInventory(reward))
             {
-                core.HuntMonster(map, monster, tempItem, 5, log: false);
-                Bot.Wait.ForPickup(reward);
-                if (!core.CheckInventory(reward) && Bot.TempInv.Contains(tempItem, 5))
+                TimeSpan sinceTry = DateTime.UtcNow - lastTry;
+                bool looksDone = Bot.TempInv.Contains(tempItem, 5) || Bot.Quests.CanComplete(questId);
+                if ((looksDone && sinceTry >= TimeSpan.FromSeconds(3)) || sinceTry >= TimeSpan.FromSeconds(15))
                 {
-                    core.EnsureComplete(questId);
-                    Bot.Wait.ForPickup(reward);
+                    lastTry = DateTime.UtcNow;
+                    if (!Bot.Quests.IsInProgress(questId))
+                        Bot.Quests.Accept(questId);
+                    string seenTemp = string.Join(", ", (Bot.TempInv.Items ?? new()).Select(i => $"'{i.Name}' x{i.Quantity}"));
+                    bool seenCompletable = Bot.Quests.CanComplete(questId);
+                    Bot.Send.Packet($"%xt%zm%tryQuestComplete%{Bot.Map.RoomID}%{questId}%-1%false%1%wvz%");
+                    if (Bot.Wait.ForPickup(reward, 5))
+                    {
+                        // Diagnostic: the server accepted a turn-in the bot did not see as ready.
+                        if (!looksDone)
+                            core.Logger(
+                                $"Quest {questId}: server accepted the turn-in, but the bot saw it as not ready " +
+                                $"(CanComplete={seenCompletable}; temp inventory read: [{seenTemp}])."
+                            );
+                        break;
+                    }
                 }
+
+                // No item: kills the current target and returns, so the turn-in check runs between kills.
+                core.HuntMonster(map, monster, log: false);
             }
         }
 
