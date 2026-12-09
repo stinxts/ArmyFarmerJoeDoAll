@@ -1998,6 +1998,9 @@ public class CoreArmyFJ
     // Fire-and-forget: the restart stops this script (and this watcher thread) before it starts again.
     private void RequestStallScriptRestart(string objectiveName)
     {
+        // Marks the stop as a restart: without it the finally block's ReportArmyStopped wrote
+        // "FAIL ... its bot stopped" and the whole Army stopped instead of waiting for the rejoin.
+        armyRestartRequested = true;
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
