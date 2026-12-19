@@ -85,6 +85,16 @@ public class CoreArmyFJ
     private int armyFailureWatchFired;
     private readonly Dictionary<string, DateTime> armyStaleWarnedAt = new(StringComparer.OrdinalIgnoreCase);
 
+    // Server this account is on, published in its heartbeat file. Read from the game on the main thread
+    // (Flash calls), written to the file by the heartbeat timer thread.
+    private volatile string armyServerName = string.Empty;
+    private DateTime lastArmyServerCheck = DateTime.MinValue;
+    private DateTime lastArmyServerMoveAt = DateTime.MinValue;
+    private int armyServerMoveFailures;
+    private const int ArmyServerCheckIntervalSeconds = 30;
+    private const int ArmyServerMoveRetrySeconds = 300;
+    private const int ArmyServerMaxMoveFailures = 3;
+
     /// <summary>True when the current run ended because the Army session must be re-created.</summary>
     public bool RestartRequested => armyRestartRequested;
 
@@ -261,6 +271,7 @@ public class CoreArmyFJ
         armySyncPath = Path.Combine(ClientFileSources.SkuaOptionsDIR, syncFileName);
         armyInitialized = true;
 
+        armyServerName = CurrentServerName();
         StartArmyHeartbeat();
         bool started = armyPlayerIndex == 0
             ? StartLeaderArmySession()
@@ -292,6 +303,10 @@ public class CoreArmyFJ
         lastArmyDeadCheck = DateTime.MinValue;
         armyFailureWatchFired = 0;
         lastRecordedCapMap = string.Empty;
+        armyServerName = string.Empty;
+        lastArmyServerCheck = DateTime.MinValue;
+        lastArmyServerMoveAt = DateTime.MinValue;
+        armyServerMoveFailures = 0;
     }
 
     private bool ArmyInitializationFailure(string message)
@@ -579,8 +594,8 @@ public class CoreArmyFJ
 
     /// <summary>
     /// Call from the script's finally block. When this bot is stopping (Core "Script will now stop",
-    /// manual stop) while still logged in, writes a FAIL so every teammate stops too. A disconnect
-    /// (not logged in) is left to the relogin + REJOIN path. ReportArmyFailure cannot be used here:
+    /// manual stop) while still in a loaded world, writes a FAIL so every teammate stops too. A disconnect
+    /// or client reconnect is left to the relogin + REJOIN path. ReportArmyFailure cannot be used here:
     /// its file helpers give up as soon as Bot.ShouldExit is true.
     /// </summary>
     // P3 stopped on "Failed to Find the mob Mana Phoenix" (2026-12-07) and the other six kept
@@ -596,16 +611,16 @@ public class CoreArmyFJ
         )
             return;
 
-        bool loggedIn;
+        bool inLoadedWorld;
         try
         {
-            loggedIn = Bot.Player.LoggedIn;
+            inLoadedWorld = Bot.Player.LoggedIn && Bot.Map.Loaded;
         }
         catch
         {
-            loggedIn = false;
+            inLoadedWorld = false;
         }
-        if (!loggedIn)
+        if (!inLoadedWorld)
             return;
 
         for (int attempt = 0; attempt < 5; attempt++)
@@ -744,9 +759,12 @@ public class CoreArmyFJ
             FeedClientWatchdog();
             try
             {
+                // "ticks|server": older copies of this script read the ticks before the '|'.
                 File.WriteAllText(
                     path,
                     DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + "|"
+                        + armyServerName
                 );
             }
             catch { }
@@ -784,31 +802,48 @@ public class CoreArmyFJ
         armyHeartbeatTimer = null;
     }
 
-    private double? GetHeartbeatAgeSeconds(string username)
+    private double? GetHeartbeatAgeSeconds(string username) => ReadHeartbeat(username).AgeSeconds;
+
+    private (double? AgeSeconds, string Server) ReadHeartbeat(string username)
     {
         try
         {
             string path = HeartbeatPath(username);
             if (!File.Exists(path))
-                return null;
-            if (
-                !long.TryParse(
-                    File.ReadAllText(path).Trim(),
-                    System.Globalization.NumberStyles.Integer,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out long ticks
-                )
-            )
-                return null;
-            return (DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc)).TotalSeconds;
+                return (null, string.Empty);
+            return ParseHeartbeat(File.ReadAllText(path), DateTime.UtcNow);
         }
         catch
         {
-            return null;
+            return (null, string.Empty);
         }
     }
 
+    /// <summary>Parses "ticks" (older copies) or "ticks|server" into (age in seconds, server name).</summary>
+    public static (double? AgeSeconds, string Server) ParseHeartbeat(string? text, DateTime utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return (null, string.Empty);
+        string[] parts = text.Trim().Split('|', 2);
+        if (
+            !long.TryParse(
+                parts[0].Trim(),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out long ticks
+            )
+            || ticks < DateTime.MinValue.Ticks
+            || ticks > DateTime.MaxValue.Ticks
+        )
+            return (null, string.Empty);
+        string server = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+        return ((utcNow - new DateTime(ticks, DateTimeKind.Utc)).TotalSeconds, server);
+    }
+
     // Called while waiting at a barrier: warns (rate-limited) about teammates whose bot stopped beating.
+    // Before START an old heartbeat only means the account has not joined yet: P2 and P3 were told
+    // "playerOne has not responded for 2207s (bot stopped or disconnected?)" on 2026-12-17 while P1 was
+    // still relogging after the launch.
     private void WarnAboutStaleArmyPlayers(IEnumerable<string> waitingFor)
     {
         foreach (string player in waitingFor)
@@ -825,11 +860,132 @@ public class CoreArmyFJ
 
             armyStaleWarnedAt[player] = DateTime.UtcNow;
             Core.Logger(
-                $"{LogArmyName(player)} has not responded for {(int)age}s (bot stopped or disconnected?). "
-                    + "Restart the bot on that account; the Army will resync automatically.",
+                armySessionStarted
+                    ? $"{LogArmyName(player)} has not responded for {(int)age}s (bot stopped or disconnected?). "
+                        + "Restart the bot on that account; the Army will resync automatically."
+                    : $"{LogArmyName(player)} has not joined yet (its bot is not running or is still logging in). "
+                        + "Waiting for it; start the bot on that account if it is not running.",
                 "CoreArmyFJ"
             );
         }
+    }
+
+    // The game's own server name (objServerInfo.sName): Player.ServerIP cannot tell apart the worlds that
+    // share a socket host. Main thread only.
+    private string CurrentServerName()
+    {
+        try
+        {
+            string? name = Bot.Flash.GetGameObject("objServerInfo.sName")?.Trim().Trim('"').Trim();
+            if (!string.IsNullOrEmpty(name) && name != "null")
+                return name;
+        }
+        catch { }
+        return Bot.Servers.LastName ?? string.Empty;
+    }
+
+    /// <summary>
+    /// The server most accounts are on (entry i = player i+1, null or empty when unknown). A tie goes to the
+    /// server of the lowest player number, so every account picks the same one. Null when none is known.
+    /// </summary>
+    public static string? PickArmyServer(IReadOnlyList<string?> serverByPlayer)
+    {
+        return serverByPlayer
+            .Select((server, index) => (server, index))
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.server))
+            .GroupBy(entry => entry.server!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(group => (name: group.Key, count: group.Count(), first: group.Min(entry => entry.index)))
+            .OrderByDescending(group => group.count)
+            .ThenBy(group => group.first)
+            .Select(group => group.name)
+            .FirstOrDefault();
+    }
+
+    // Servers of the live accounts (fresh heartbeat), this account's own from the game.
+    private string?[] ReadArmyServers(string current)
+    {
+        string?[] servers = new string?[armyPlayers.Length];
+        for (int index = 0; index < armyPlayers.Length; index++)
+        {
+            if (index == armyPlayerIndex)
+            {
+                servers[index] = current;
+                continue;
+            }
+            (double? age, string server) = ReadHeartbeat(armyPlayers[index]);
+            servers[index] = age != null && age < ArmyHeartbeatStaleSeconds ? server : null;
+        }
+        return servers;
+    }
+
+    private string? ArmyServer() =>
+        armyInitialized && armyPlayers.Length > 0 ? PickArmyServer(ReadArmyServers(armyServerName)) : null;
+
+    /// <summary>The server a teammate's heartbeat reports, empty when unknown or stale.</summary>
+    private string TeammateServer(string player)
+    {
+        (double? age, string server) = ReadHeartbeat(player);
+        return age != null && age < ArmyHeartbeatStaleSeconds ? server : string.Empty;
+    }
+
+    // Accounts on different servers can never reach each other. The client's auto relogin falls back to
+    // another server after two failed tries on the preferred one: on 2026-12-17 P1, P4 and P5 landed on
+    // Twig while P2, P3, P6 and P7 stayed on Twilly, and the helpers looped on "Could not reach teammate"
+    // for ten minutes, twice. The minority relogs onto the majority's server (rate-limited, gives up after
+    // a few failed tries so a full server cannot keep the account relogging).
+    private void EnsureArmyOnSameServer(bool force = false)
+    {
+        if (!armySessionStarted || Bot.ShouldExit || !Bot.Player.LoggedIn)
+            return;
+        if (!force && (DateTime.UtcNow - lastArmyServerCheck).TotalSeconds < ArmyServerCheckIntervalSeconds)
+            return;
+        lastArmyServerCheck = DateTime.UtcNow;
+
+        string current = CurrentServerName();
+        if (string.IsNullOrEmpty(current))
+            return;
+        armyServerName = current;
+
+        string?[] servers = ReadArmyServers(current);
+        string? target = PickArmyServer(servers);
+        if (target is null || string.Equals(target, current, StringComparison.OrdinalIgnoreCase))
+            return;
+        if (armyServerMoveFailures >= ArmyServerMaxMoveFailures)
+            return;
+        if ((DateTime.UtcNow - lastArmyServerMoveAt).TotalSeconds < ArmyServerMoveRetrySeconds)
+            return;
+        lastArmyServerMoveAt = DateTime.UtcNow;
+
+        string layout = string.Join(
+            ", ",
+            servers.Select((server, index) => $"P{index + 1}={(string.IsNullOrEmpty(server) ? "?" : server)}")
+        );
+        Core.Logger(
+            $"This account is on {current}, but most of the Army is on {target} ({layout}). Relogging on {target}.",
+            "CoreArmyFJ"
+        );
+
+        if (TryArmyRelog($"joining the Army on {target}", new[] { target, current }))
+        {
+            armyServerName = CurrentServerName();
+            if (string.Equals(armyServerName, target, StringComparison.OrdinalIgnoreCase))
+            {
+                armyServerMoveFailures = 0;
+                return;
+            }
+        }
+
+        // Neither the target nor the old server took the login: get back in game anywhere, or stop the Army.
+        if (!Bot.Player.Loaded && !Bot.ShouldExit)
+            StallRelog("Server move", $"back in game after failing to reach {target}");
+
+        armyServerMoveFailures++;
+        Core.Logger(
+            armyServerMoveFailures >= ArmyServerMaxMoveFailures
+                ? $"Could not move to {target} after {armyServerMoveFailures} tries; staying on {armyServerName}. Accounts on other servers cannot help each other."
+                : $"Could not move to {target}; trying again in {ArmyServerMoveRetrySeconds / 60} min.",
+            "CoreArmyFJ"
+        );
     }
 
     // Only inside a started session: before START, old heartbeat files of accounts not yet launched
@@ -944,7 +1100,7 @@ public class CoreArmyFJ
         return string.IsNullOrWhiteSpace(username) ? $"P{playerNumber}" : $"P{playerNumber} ({username})";
     }
 
-    private void LogArmyActivity(string activity) =>
+    public void LogArmyActivity(string activity) =>
         Core.Logger($"{LocalArmyPlayerLabel()}: {activity}", "ArmyActivity");
 
     // Work and help callbacks should perform one bounded action so each account can recheck progress.
@@ -997,6 +1153,7 @@ public class CoreArmyFJ
     {
         int[]? outerRoomLayout = activeRoomLayout;
         string? outerObjectiveMap = currentObjectiveMap;
+        string? outerSignalBase = currentObjectiveSignalBase;
         if (!string.IsNullOrWhiteSpace(targetMap) && targetMap != "*")
             currentObjectiveMap = NormalizeMapKey(targetMap);
         try
@@ -1022,6 +1179,7 @@ public class CoreArmyFJ
             // Nested objectives restore the layout of the objective that called them.
             activeRoomLayout = outerRoomLayout;
             currentObjectiveMap = outerObjectiveMap;
+            currentObjectiveSignalBase = outerSignalBase;
             loggedRoomWaitMode = false;
         }
     }
@@ -1076,8 +1234,9 @@ public class CoreArmyFJ
         string doneSignal = $"SIG_OBJ_{objectiveId}_{name}_DONE";
         string failSignal = $"SIG_OBJ_{objectiveId}_{name}_FAILED";
         string itemsSignal = $"SIG_OBJ_{objectiveId}_{name}_ITEMS";
+        currentObjectiveSignalBase = $"SIG_OBJ_{objectiveId}_{name}";
         string activity = string.IsNullOrWhiteSpace(activityDescription)
-            ? $"Executando {DescribeObjective(name)}"
+            ? $"Working on {DescribeObjective(name)}"
             : activityDescription.Trim();
         bool reportedDone = false;
         int workAttempts = 0;
@@ -1236,7 +1395,7 @@ public class CoreArmyFJ
 
             if (pendingPlayers.Count == 0)
             {
-                LogArmyActivity($"Concluiu {DescribeObjective(name)}.");
+                LogArmyActivity($"Finished {DescribeObjective(name)}.");
                 return SyncArmy($"OBJECTIVE_{name}_DONE");
             }
 
@@ -1260,7 +1419,7 @@ public class CoreArmyFJ
                     help(0, string.Empty);
                     LogHelperState(
                         "waiting-full-room",
-                        $"Aguardando vaga para ajudar em {DescribeObjective(name)}."
+                        $"Waiting for a free seat to help with {DescribeObjective(name)}."
                     );
                     WaitOutsideFullRooms(name, seatCap, pendingPlayers);
                 }
@@ -1271,7 +1430,7 @@ public class CoreArmyFJ
                     help(0, string.Empty);
                     LogHelperState(
                         "waiting-room",
-                        $"Aguardando a equipe concluir {DescribeObjective(name)}."
+                        $"Waiting for the team to finish {DescribeObjective(name)}."
                     );
                     KeepIdleClientAwake();
                 }
@@ -1288,7 +1447,7 @@ public class CoreArmyFJ
                         actAsSupportHelper = false;
                         LogHelperState(
                             "waiting-access",
-                            $"Aguardando acesso aos jogadores que ainda fazem {DescribeObjective(name)}."
+                            $"Waiting for access to the players still on {DescribeObjective(name)}."
                         );
                         KeepIdleClientAwake();
                         Bot.Sleep(1000);
@@ -1329,7 +1488,7 @@ public class CoreArmyFJ
                         {
                             LogHelperState(
                                 $"helping-{targetPlayerNumber}",
-                                $"Ajudando P{targetPlayerNumber} ({targetPlayerName}) - {DescribeObjective(name)}."
+                                $"Helping P{targetPlayerNumber} ({targetPlayerName}) - {DescribeObjective(name)}."
                             );
                             help(targetPlayerNumber, targetPlayerName);
                         }
@@ -2185,7 +2344,8 @@ public class CoreArmyFJ
     // world to load": a no-op on a loaded map, and on a mapless client it fails on every server and
     // Core.Relogin stops the bot without telling the Army (P4 on /lightguardwar, 2026-12-06, while the
     // other six kept helping it). Logging out first makes the relog real.
-    private bool TryArmyRelog(string reason)
+    // Default order: the Army's server first (the majority's, so a relog never splits it), then the last one.
+    private bool TryArmyRelog(string reason, IEnumerable<string>? serverOrder = null)
     {
         Core.Logger($"Relogging ({reason}): logging out first.", "CoreArmyFJ");
         bool origAutoRelog = Bot.Options.AutoRelogin;
@@ -2200,8 +2360,12 @@ public class CoreArmyFJ
             }
 
             string preferred = Bot.Servers.LastName ?? "Twilly";
+            IEnumerable<string> order =
+                serverOrder
+                ?? new[] { ArmyServer() ?? preferred, preferred, "Twilly", "Twig", "Safiria" };
             foreach (
-                string server in new[] { preferred, "Twilly", "Twig", "Safiria" }
+                string server in order
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
             )
             {
@@ -2211,6 +2375,7 @@ public class CoreArmyFJ
                 if (Bot.Servers.EnsureRelogin(server) && WaitForSeconds(() => Bot.Player.Loaded, 30))
                 {
                     // Same parking as Core.Relogin: the StallGuard house path returns to the objective map.
+                    armyServerName = server;
                     Core.Logger($"Relogged on {server}; parking in /house.", "CoreArmyFJ");
                     Bot.Send.Packet($"%xt%zm%house%1%{Core.Username()}%");
                     return true;
@@ -2748,6 +2913,9 @@ public class CoreArmyFJ
             )}.",
             "CoreArmyFJ"
         );
+
+        // Unreachable teammates are often on another server: move first if this account is the odd one out.
+        EnsureArmyOnSameServer();
     }
     #endregion Helper join & reachability
 
@@ -3949,8 +4117,15 @@ public class CoreArmyFJ
                 int failThreshold = isWholeMapLevelLocked ? 2 : 12;
                 if (fails >= failThreshold && unreachableHelperTargets.Add(normalizedTarget))
                 {
+                    string targetServer = TeammateServer(normalizedTarget);
+                    string why =
+                        !string.IsNullOrEmpty(targetServer)
+                        && !string.IsNullOrEmpty(armyServerName)
+                        && !string.Equals(targetServer, armyServerName, StringComparison.OrdinalIgnoreCase)
+                            ? $"it is on server {targetServer}, this account on {armyServerName}"
+                            : "different level-locked map or private instance";
                     Core.Logger(
-                        $"Could not reach teammate '{normalizedTarget}' after {fails} Goto attempts (different level-locked map or private instance); putting helper in sleep mode for '{normalizedTarget}'.",
+                        $"Could not reach teammate '{normalizedTarget}' after {fails} Goto attempts ({why}); putting helper in sleep mode for '{normalizedTarget}'.",
                         "CoordinateFollowAndCombat"
                     );
                 }
@@ -4575,6 +4750,53 @@ public class CoreArmyFJ
     #endregion Class skills
 
     #region Signals
+    // Prefix of the signals of the running cooperative objective ("SIG_OBJ_{id}_{name}"), null outside one.
+    // Steps that coordinate inside doWork/help (the Hydra seats of the Supplies farm) send their own
+    // signals under it, so they end with the objective and a restart starts clean.
+    private string? currentObjectiveSignalBase;
+
+    public bool InCooperativeObjective => currentObjectiveSignalBase != null;
+
+    public bool SendObjectiveSignal(string tag) =>
+        currentObjectiveSignalBase != null && SendArmySignal($"{currentObjectiveSignalBase}_{tag}");
+
+    /// <summary>
+    /// Signals of the running objective whose tag starts with tagPrefix, in the order they were sent:
+    /// (sender player number, tag without the objective prefix). "DONE" lists the finished accounts.
+    /// </summary>
+    public List<(int Player, string Tag)> ReadObjectiveSignals(string tagPrefix)
+    {
+        List<(int Player, string Tag)> result = new();
+        string? signalBase = currentObjectiveSignalBase;
+        if (signalBase == null || !armySessionStarted)
+            return result;
+
+        string prefix = NormalizeArmyRecordName($"{signalBase}_{tagPrefix}");
+        if (string.IsNullOrEmpty(prefix))
+            return result;
+
+        int tagStart = signalBase.Length + 1;
+        foreach (string line in ReadArmyLines())
+        {
+            if (!line.StartsWith("SIGNAL|", StringComparison.Ordinal))
+                continue;
+
+            string[] parts = line.Split('|');
+            if (
+                parts.Length != 5
+                || parts[1] != ArmyProtocolVersion
+                || !string.Equals(parts[2], armySessionId, StringComparison.Ordinal)
+                || !parts[3].StartsWith(prefix, StringComparison.Ordinal)
+            )
+                continue;
+
+            int player = FindArmyPlayerNumber(parts[4]);
+            if (player > 0)
+                result.Add((player, parts[3][tagStart..]));
+        }
+        return result;
+    }
+
     public bool SendArmySignal(string signal)
     {
         if (!RequireArmySession())
@@ -5047,6 +5269,12 @@ public class CoreArmyFJ
             loggedRoomWaitMode = true;
         }
 
+        WaitInWhitemap();
+    }
+
+    // Stop fighting and idle in /whitemap (or a /house the user joined to unstick the client).
+    public void WaitInWhitemap()
+    {
         string currentMap = Bot.Map?.Name ?? string.Empty;
         if (
             !string.Equals(currentMap, "whitemap", StringComparison.OrdinalIgnoreCase)
@@ -5795,6 +6023,9 @@ public class CoreArmyFJ
             Core.Logger("Army sync step name is invalid.", "CoreArmyFJ");
             return false;
         }
+
+        // Every step boundary: an account on another server would wait here and then never reach anyone.
+        EnsureArmyOnSameServer();
 
         return armyPlayerIndex == 0
             ? RunLeaderArmySync(stepName)

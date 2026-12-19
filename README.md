@@ -18,7 +18,7 @@ A Skua script that takes a group of **4 to 7 accounts** from **Level 1 to Level 
    * **RoomNumber:** a private room number (1001–99999) shared by all accounts. `00000` is refused.
    * **BoostGearPolicy:** `UpgradeIfBetter` (equip better boost gear) or `KeepEquippedGear` (never touch equipped gear).
    * **KeepEquippedGearPlayers:** player numbers or names that must keep their current gear (e.g. a finished main).
-   * Optional: `GetBoosts`, `SuppliesViaHydra`, `SellStarterClasses`, `OutFit`, `EquipOutfit`, `PetChoice`.
+   * Optional: `GetBoosts`, `SellStarterClasses`, `OutFit`, `EquipOutfit`, `PetChoice`.
 3. Start the script on every account. They find each other and start together.
 
 All clients must run on the same PC: the accounts talk to each other through small files in the Skua options folder.
@@ -33,6 +33,7 @@ You can stop and restart at any time: finished steps are skipped.
 * **Bosses together:** long questlines are split into small steps, so every real boss is fought by the whole group. Simple farms let each account go at its own pace while finished accounts help the others.
 * **Room splitting:** Player 1 checks each map's player limit and splits the group into balanced rooms (e.g. 4 + 3 or 3 + 2 + 2). If a room is full, the group moves to an overflow room.
 * **Roles:** each account takes a role from its seat in the room, so every room keeps a working team (see below).
+* **Nation materials:** each account first uses its own shortcuts (pets, house items, shop receipts). The rest is farmed together in one room of 6; a 7th account farms alone and takes the first seat a finished account gives up.
 * **Ready check:** before a fight, each account equips its role class, applies its enhancements when needed and waits for the others.
 * **Level-locked maps:** accounts that can't enter a teammate's map yet wait and try again every 2 minutes.
 * **Daily-limited items:** when an item only comes from a daily, the group farms what it can, skips the step and finishes it on a later day.

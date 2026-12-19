@@ -20898,6 +20898,8 @@ public class ArmyFarmerJoeDoAll
 
     private static readonly string[] DpsClasses =
     {
+        "Phantasm Chronomancer",
+        "Phantom Chronomancer",
         "Legion Revenant",
         "Chaos Avenger",
         "Arcana Invoker",
@@ -21090,6 +21092,10 @@ public class ArmyFarmerJoeDoAll
 
     private string[] GetRoleFarmPool()
     {
+        // Supplies at the Hydras: the role comes from the Hydra slot taken on entry (see HydraSlotPool).
+        if (_hydraSlot >= 0)
+            return HydraSlotPool(_hydraSlot);
+
         // Farm: seat 2 of every room keeps a support class; seat 5 adds a second one when all 7 share a room.
         (int seat, int roomSize) = GetRoomSeat();
         if (seat == 1)
@@ -22557,11 +22563,37 @@ public class ArmyFarmerJoeDoAll
 
     private bool SyncBoostGearForArmy(string objectiveName)
     {
+        const int maxWorkAttempts = 2;
+        int workAttempts = 0;
+        bool skippedRemainingUpgrades = false;
+
+        bool IsComplete()
+        {
+            if (skippedRemainingUpgrades || ShouldPreserveEquippedGear())
+                return true;
+
+            List<InventoryItem> pendingUpgrades = ResolveBestStaticBoostSwaps();
+            if (pendingUpgrades.Count == 0)
+                return true;
+
+            if (workAttempts < maxWorkAttempts)
+                return false;
+
+            skippedRemainingUpgrades = true;
+            CoreBots.Instance.Logger(
+                $"BoostGear: skipping {pendingUpgrades.Count} remaining optional upgrade(s) after {workAttempts} attempts: "
+                    + string.Join(", ", pendingUpgrades.Select(item => $"{item.Name} ({item.ID})"))
+                    + "."
+            );
+            return true;
+        }
+
         return RunCooperativeObjective(
             objectiveName,
-            () => ShouldPreserveEquippedGear() || !HasPendingBoostGearUpgrade(),
+            IsComplete,
             () =>
             {
+                workAttempts++;
                 if (ShouldPreserveEquippedGear())
                     return;
 
@@ -22571,7 +22603,7 @@ public class ArmyFarmerJoeDoAll
             {
                 Bot.Sleep(1000);
             },
-            maxWorkAttempts: 2
+            maxWorkAttempts: maxWorkAttempts
         );
     }
 
@@ -23326,7 +23358,7 @@ public class ArmyFarmerJoeDoAll
                 resolveSubgroupCap: autoDetectCap ? () => ProbeMapSubgroupCapForArmy(targetMap) : null,
                 targetMap: targetMap,
                 activityDescription: activityDescription
-                    ?? (helpMonster == "*" ? null : $"Combatendo {helpMonster}")
+                    ?? (helpMonster == "*" ? null : $"Fighting {helpMonster}")
             );
         }
         finally
@@ -23473,7 +23505,7 @@ public class ArmyFarmerJoeDoAll
             },
             softRetryLimit: softRetryLimit,
             targetMap: map,
-            activityDescription: $"Farmando {itemName} - combatendo {monster}"
+            activityDescription: $"Farming {itemName} - fighting {monster}"
         );
     }
 
@@ -23512,7 +23544,7 @@ public class ArmyFarmerJoeDoAll
             },
             maxWorkAttempts: 3,
             helperSeatsPerRoom: SoloStepHelperSeats,
-            activityDescription: activityDescription ?? $"Fazendo {Army.DescribeObjective(objectiveName)}"
+            activityDescription: activityDescription ?? $"Working on {Army.DescribeObjective(objectiveName)}"
         );
 
     // Official currency farm run by every account still missing the item, in the shared Army
@@ -23537,27 +23569,539 @@ public class ArmyFarmerJoeDoAll
                     work();
             },
             targetMap: targetMap,
-            activityDescription: $"Farmando {Army.DescribeObjective(objectiveName)}"
+            activityDescription: $"Farming {Army.DescribeObjective(objectiveName)}"
         );
 
-    // Supplies to Spin the Wheel is a per-account farm. Accounts finish independently, while
-    // completed accounts immediately switch to helper combat in the same Army coordination.
-    private void FarmNationSupplies(string item, int quant, bool returnItem, Action officialFarm) =>
-        officialFarm();
+    #region Supplies to Spin the Wheel (Hydra seats)
+    // Supplies to Spin the Wheel of Chance (user design, 2026-12-19). Like the official max-materials farms
+    // (FarmUni13, FarmTaintedGem, ...), every account takes its own best route:
+    //   1. Swindle's shop (/tercessuinotlim 1951): 50 Unidentified 10 + 3 Receipt of Swindle buy 30 Tainted Gem,
+    //      10 Gem of Nulgath or 10 Dark Crystal Shard. Only the surplus over later AFJ buys is spent, never gold.
+    //   2. Its own Nation routes, in the official order (Crag & Bamboozle / OBoN pet, Drudgen's Contract
+    //      Exchange, NWNO, Void Knight Sword, Forge Tainted Gems, Crag's Thirst, Diamond Exchange).
+    //   3. Whatever is still missing: Supplies at the Hydras (/hydrachallenge h90: 3 Hydra Heads, all drop
+    //      Relic of Chaos), with Swindle's Return Policy during the farm (step item, else Diamond of Nulgath).
+    // One Hydra room of 6 (SC + AP + LoO + 3 Farm). A 7th account queued for the Hydras farms Relic of Chaos
+    // alone at Escherion and takes the first seat a finished account gives up. Finished accounts fill only
+    // seats no pending account can still need; otherwise they wait in /whitemap.
+    // Coordination uses objective signals: HQ (joined the Hydra queue), HIN{n}S{slot} / HOUT{n} (entered /
+    // left the Hydra room) and DONE, so every account reads the same room state from the sync file.
+
+    private const string HydraMap = "hydrachallenge";
+    private const int HydraSeats = 6;
+    private const int SwindleShopId = 1951;
+    private const string SwindleReceipt = "Receipt of Swindle";
+    private const string DarkMakaiRune = "Dark Makai Rune";
+    private const int DarkMakaiRuneStock = 13;
+
+    // Hydra slot of this account (-1 = not at the Hydras): 0 SC, 1 AP, 2 LoO, 3-5 Farm.
+    private int _hydraSlot = -1;
+    private ClassType _suppliesRole = ClassType.Farm;
+    private bool _swindleShopUnavailable;
+
+    private static readonly string[] HydraStoneCrusherClasses = new[] { "StoneCrusher" }
+        .Concat(FarmClasses)
+        .ToArray();
+
+    private static readonly string[] HydraLordOfOrderClasses = new[] { "Lord of Order" }
+        .Concat(FarmClasses)
+        .ToArray();
+
+    // An account without the slot's class keeps its Farm class.
+    private static string[] HydraSlotPool(int slot) => slot switch
+    {
+        0 => HydraStoneCrusherClasses,
+        1 => HydraThirdSeatClasses,
+        2 => HydraLordOfOrderClasses,
+        _ => FarmClasses,
+    };
+
+    private static string HydraSlotName(int slot) => slot switch
+    {
+        0 => "SC",
+        1 => "AP",
+        2 => "LoO",
+        _ => "Farm",
+    };
 
     private bool RunSuppliesStep(
         string objectiveName,
         Func<bool> isDone,
         Action work,
         ClassType role = ClassType.Farm
-    ) =>
-        RunSoloOkStep(objectiveName, isDone, () =>
+    )
+    {
+        // The Hydra room is the Army's default room; an enclosing subgroup block would split it.
+        int previousSubgroupCap = _activeSubgroupMaxPlayers;
+        _suppliesRole = role;
+        try
         {
-            if (isDone())
-                return;
-            PrepareCombatLoadoutForArmy(role);
-            work();
-        }, $"Farmando {Army.DescribeObjective(objectiveName)}");
+            return RunSubgroupCooperativeObjective(
+                0,
+                objectiveName,
+                isDone,
+                () =>
+                {
+                    if (isDone())
+                        return;
+                    ApplyArmyRoomSettings();
+                    LeaveCombatRoomForEquipmentChange();
+                    work();
+                },
+                (targetPlayerNumber, targetPlayerName) =>
+                {
+                    ApplyArmyRoomSettings();
+                    HelpSuppliesAtHydra();
+                },
+                maxWorkAttempts: 3,
+                activityDescription: $"Farming {Army.DescribeObjective(objectiveName)}"
+            );
+        }
+        finally
+        {
+            _hydraSlot = -1;
+            _suppliesRole = ClassType.Farm;
+            RestoreSubgroupRoomSettings(previousSubgroupCap);
+        }
+    }
+
+    // returnItem: Swindle's Return Policy picks the step item (true) or Diamond of Nulgath (false: the item
+    // is not one of its rewards). officialFarm is only a safety net: it returns at once once the item is held.
+    private void FarmNationSupplies(string item, int quant, bool returnItem, Action officialFarm)
+    {
+        CoreBots core = CoreBots.Instance;
+        if (core.CheckInventory(item, quant))
+            return;
+
+        core.AddDrop(item, SwindleReceipt, Nation.Uni(10));
+        BuyFromSwindleShop(item, quant);
+
+        if (!core.CheckInventory(item, quant))
+        {
+            // The route loadout replaces any Hydra slot class (a retry re-enters with a fresh loadout).
+            _hydraSlot = -1;
+            PrepareCombatLoadoutForArmy(_suppliesRole);
+            RunOwnNationRoutes(item, quant);
+        }
+
+        if (!core.CheckInventory(item, quant))
+            FarmSuppliesAtHydra(item, quant, returnItem ? item : "Diamond of Nulgath");
+
+        if (!core.CheckInventory(item, quant))
+            officialFarm();
+    }
+
+    private static bool HasNationPet() =>
+        CoreBots.Instance.CheckInventory(Nation.CragName) || Nation.hasOBoNPet;
+
+    // The official FarmX order without its final plain Supplies (that part is the Hydra farm). Every Nation
+    // method returns at once when the account lacks its pet/house item/quest or already holds the quantity.
+    // With the Crag & Bamboozle or OBoN pet, Bamboozle vs Drudgen (Tainted Elemental) always finishes the item.
+    private void RunOwnNationRoutes(string item, int quant)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool pet = HasNationPet();
+        string route = pet ? "pet route (Bamboozle vs Drudgen)" : "own Nation routes";
+        Army.LogArmyActivity($"{item}: trying {route} before the Hydras.");
+
+        void Pet(string? returnItem)
+        {
+            if (pet && !core.CheckInventory(item, quant))
+                Nation.BambloozevsDrudgen(item, quant, ReturnItem: returnItem, CamefromSupplies: true);
+        }
+
+        switch (item)
+        {
+            case "Unidentified 13":
+                while (!Bot.ShouldExit && !core.CheckInventory(item, quant) && core.CheckInventory(Nation.CragName))
+                {
+                    int before = Bot.Inventory.GetQuantity(item);
+                    Nation.DiamondExchange();
+                    if (Bot.Inventory.GetQuantity(item) <= before)
+                        break;
+                }
+                Nation.NewWorldsNewOpportunities(item, quant);
+                Nation.VoidKnightSwordQuest(item, quant);
+                Pet(null);
+                break;
+            case "Dark Crystal Shard":
+                Nation.FarmContractExchage(item, quant);
+                Nation.NewWorldsNewOpportunities(item, quant);
+                Pet(item);
+                Nation.VoidKnightSwordQuest(item, quant);
+                break;
+            case "Diamond of Nulgath":
+                Nation.CragsThirst(quant);
+                Pet(item);
+                Nation.VoidKnightSwordQuest(item, quant);
+                break;
+            case "Gem of Nulgath":
+                Nation.FarmContractExchage(item, quant);
+                Pet(item);
+                Nation.VoidKnightSwordQuest(item, quant);
+                break;
+            case "Tainted Gem":
+                Nation.FarmContractExchage(item, quant);
+                Pet(item);
+                Nation.ForgeTaintedGems(quant);
+                break;
+            case "Voucher of Nulgath":
+            case "Voucher of Nulgath (non-mem)":
+                Pet(null);
+                Nation.NewWorldsNewOpportunities(item, quant);
+                Nation.VoidKnightSwordQuest(item, quant);
+                break;
+            default:
+                Pet(null);
+                break;
+        }
+    }
+
+    // Swindle's shop merges: 50 Unidentified 10 + 3 Receipt of Swindle per purchase (AQW wiki, 2026-12-19).
+    private static int SwindleShopBatch(string item) => item switch
+    {
+        "Tainted Gem" => 30,
+        "Gem of Nulgath" => 10,
+        "Dark Crystal Shard" => 10,
+        _ => 0,
+    };
+
+    // Receipts later AFJ buys at the same shop still need: Pink Star Diamond (6) and Gold Star of Avarice (16),
+    // only while the account has neither the ArchFiend class nor the Abyssal Contract.
+    private static int SwindleReceiptReserve()
+    {
+        CoreBots core = CoreBots.Instance;
+        if (HasArchFiend() || core.CheckInventory("Abyssal Contract"))
+            return 0;
+        return (core.CheckInventory("Pink Star Diamond of Nulgath") ? 0 : 6)
+            + (core.CheckInventory("Gold Star of Avarice") ? 0 : 16);
+    }
+
+    // Void Crystal A takes 200 Unidentified 10 (Void Highlord step).
+    private static int Uni10Reserve() =>
+        HasVoidHighlord() || CoreBots.Instance.CheckInventory("Void Crystal A") ? 0 : 200;
+
+    private void BuyFromSwindleShop(string item, int quant)
+    {
+        int perBuy = SwindleShopBatch(item);
+        if (perBuy == 0 || _swindleShopUnavailable)
+            return;
+
+        UnbankIfOwned(SwindleReceipt, Nation.Uni(10), item);
+        int have = Bot.Inventory.GetQuantity(item);
+        if (have >= quant)
+            return;
+
+        int receipts = Bot.Inventory.GetQuantity(SwindleReceipt) - SwindleReceiptReserve();
+        int dirt = Bot.Inventory.GetQuantity(Nation.Uni(10)) - Uni10Reserve();
+        int buys = Math.Min(Math.Min(receipts / 3, dirt / 50), (quant - have + perBuy - 1) / perBuy);
+        if (buys <= 0)
+            return;
+
+        CoreBots.Instance.BuyItem("tercessuinotlim", SwindleShopId, item, have + buys * perBuy, Log: false);
+        int bought = Bot.Inventory.GetQuantity(item) - have;
+        if (bought <= 0)
+        {
+            _swindleShopUnavailable = true;
+            Army.LogArmyActivity($"Could not buy {item} at Swindle's shop; not trying it again this run.");
+            return;
+        }
+        Army.LogArmyActivity(
+            $"Bought {bought} {item} at Swindle's shop with Unidentified 10 and Receipt of Swindle."
+        );
+    }
+
+    // Snapshot of the Hydra room for the running Supplies objective (read from the sync file).
+    private sealed class HydraRoomState
+    {
+        public readonly List<int> DoneOrder = new();
+        public readonly List<int> Queue = new();
+        public readonly Dictionary<int, int> Entries = new();
+        public readonly Dictionary<int, int> Exits = new();
+        public readonly Dictionary<int, int> Slot = new();
+
+        public bool IsDone(int player) => DoneOrder.Contains(player);
+
+        public bool IsInside(int player) =>
+            Entries.GetValueOrDefault(player) > Exits.GetValueOrDefault(player);
+
+        public List<int> Inside() => Slot.Keys.Where(IsInside).ToList();
+    }
+
+    private HydraRoomState ReadHydraRoomState()
+    {
+        HydraRoomState state = new();
+        foreach ((int player, string tag) in Army.ReadObjectiveSignals(string.Empty))
+        {
+            if (tag == "DONE")
+            {
+                if (!state.DoneOrder.Contains(player))
+                    state.DoneOrder.Add(player);
+            }
+            else if (tag == "HQ")
+            {
+                if (!state.Queue.Contains(player))
+                    state.Queue.Add(player);
+            }
+            else if (tag.StartsWith("HOUT", StringComparison.Ordinal))
+            {
+                state.Exits[player] = state.Exits.GetValueOrDefault(player) + 1;
+            }
+            else if (tag.StartsWith("HIN", StringComparison.Ordinal))
+            {
+                state.Entries[player] = state.Entries.GetValueOrDefault(player) + 1;
+                int s = tag.LastIndexOf('S');
+                if (s > 0 && int.TryParse(tag[(s + 1)..], out int slot))
+                    state.Slot[player] = slot;
+            }
+        }
+        return state;
+    }
+
+    // Takes a free Hydra slot (signal first, so teammates count the seat) and the slot's loadout.
+    private void EnterHydraRoom(HydraRoomState state, int me)
+    {
+        if (!state.IsInside(me))
+        {
+            HashSet<int> taken = state.Inside().Where(p => p != me).Select(p => state.Slot[p]).ToHashSet();
+            int slot = Enumerable.Range(0, HydraSeats).FirstOrDefault(x => !taken.Contains(x), HydraSeats - 1);
+            Army.SendObjectiveSignal($"HIN{state.Entries.GetValueOrDefault(me) + 1}S{slot}");
+            state.Entries[me] = state.Entries.GetValueOrDefault(me) + 1;
+            state.Slot[me] = slot;
+            Army.LogArmyActivity($"Entering the Hydra room as {HydraSlotName(slot)}.");
+        }
+
+        // Loadout only on a new slot: PrepareCombatLoadoutForArmy leaves the room when monsters are around.
+        if (_hydraSlot == state.Slot[me])
+            return;
+        _hydraSlot = state.Slot[me];
+        PrepareCombatLoadoutForArmy(ClassType.Farm, HydraMap);
+    }
+
+    private void LeaveHydraRoom(HydraRoomState state, int me)
+    {
+        Army.WaitInWhitemap();
+        if (string.Equals(Bot.Map?.Name, HydraMap, StringComparison.OrdinalIgnoreCase))
+            return; // still inside: try again on the next poll
+        Army.SendObjectiveSignal($"HOUT{state.Exits.GetValueOrDefault(me) + 1}");
+        _hydraSlot = -1;
+    }
+
+    private void FarmSuppliesAtHydra(string item, int quant, string returnItem)
+    {
+        CoreBots core = CoreBots.Instance;
+        if (!Army.InCooperativeObjective)
+        {
+            _hydraSlot = HydraSeats - 1;
+            PrepareCombatLoadoutForArmy(ClassType.Farm, HydraMap);
+            RunHydraSupplies(item, quant, returnItem);
+            return;
+        }
+
+        int me = GetLocalPlayerNumber();
+        HydraRoomState state = ReadHydraRoomState();
+        if (!state.Queue.Contains(me))
+        {
+            PrefarmDarkMakaiRunes();
+            Army.SendObjectiveSignal("HQ");
+            Army.LogArmyActivity($"{item}: no route left on this account; joining the Hydra room.");
+        }
+
+        bool soloStarted = false;
+        try
+        {
+            while (!Bot.ShouldExit && !core.CheckInventory(item, quant))
+            {
+                state = ReadHydraRoomState();
+                List<int> queue = state.Queue.Where(p => !state.IsDone(p)).ToList();
+                int position = queue.IndexOf(me);
+                int othersInside = state.Inside().Count(p => p != me);
+                if (state.IsInside(me) || (position >= 0 && position < HydraSeats && othersInside < HydraSeats))
+                {
+                    if (soloStarted)
+                    {
+                        core.CancelRegisteredQuests();
+                        soloStarted = false;
+                        Army.LogArmyActivity("A Hydra seat opened; leaving Escherion.");
+                    }
+                    EnterHydraRoom(state, me);
+                    RunHydraSupplies(item, quant, returnItem);
+                    break;
+                }
+
+                if (!soloStarted)
+                {
+                    Army.LogArmyActivity(
+                        $"Hydra room is full ({HydraSeats}); farming Relic of Chaos alone at Escherion until a seat opens."
+                    );
+                    PrepareCombatLoadoutForArmy(ClassType.Boss, singlePlayerMap: true);
+                    RegisterSuppliesQuests(item);
+                    soloStarted = true;
+                }
+                // One Escherion kill per loop, so a free seat is seen between kills.
+                core.KillEscherion(log: false, FromSupplies: true);
+            }
+        }
+        finally
+        {
+            if (soloStarted)
+                core.CancelRegisteredQuests();
+        }
+    }
+
+    // Same quests and drops the official Supplies registers (2857, Swindle's Bonus Deal, The Assistant).
+    private void RegisterSuppliesQuests(string item)
+    {
+        CoreBots core = CoreBots.Instance;
+        List<int> quests = new() { 2857 };
+        if (item != Nation.Uni(13) && core.CheckInventory(38261))
+            quests.Add(9542);
+        if (core.CheckInventory("Drudgen the Assistant"))
+            quests.Add(870);
+
+        core.AddDrop(item, "Relic of Chaos");
+        core.AddDrop(core.QuestRewards(9542));
+        core.AddDrop(Nation.SuppliesRewards);
+        core.RegisterQuests(quests.ToArray());
+    }
+
+    // Official Supplies with HydraChallenge, in blocks: between blocks Swindle's shop takes the Unidentified 10
+    // and receipts the farm brought in. Supplies calls EquipClass(Solo); with the worn class pinned it keeps the
+    // Hydra slot's class.
+    private void RunHydraSupplies(string item, int quant, string returnItem)
+    {
+        CoreBots core = CoreBots.Instance;
+        int block = SwindleShopBatch(item) * 2;
+        while (!Bot.ShouldExit && !core.CheckInventory(item, quant))
+        {
+            int before = Bot.Inventory.GetQuantity(item);
+            int target = block > 0 ? Math.Min(quant, before + block) : quant;
+            WithSoloClassPinnedToCurrent(() =>
+                Nation.Supplies(
+                    item,
+                    target,
+                    ReturnItem: returnItem,
+                    returnPolicyDuringSupplies: true,
+                    HydraChallenge: true
+                )
+            );
+            BuyFromSwindleShop(item, quant);
+            if (Bot.Inventory.GetQuantity(item) <= before && !Bot.ShouldExit)
+                break; // no progress: the step's retry (and StallGuard) take over
+        }
+    }
+
+    // Swindle's Return Policy needs one Dark Makai Rune (temp item) per turn-in; a stock taken before the Hydras
+    // saves a trip each time. Bounded: it stops when the stack stops growing (temp stack cap) or after 3 minutes.
+    private void PrefarmDarkMakaiRunes()
+    {
+        if (Bot.TempInv.Contains(DarkMakaiRune, DarkMakaiRuneStock))
+            return;
+
+        CoreBots core = CoreBots.Instance;
+        PrepareCombatLoadoutForArmy(ClassType.Farm);
+        if (!JoinMapVerified("tercessuinotlim", "m1", "Left"))
+            return;
+
+        Army.EnsureSkillRotationActive();
+        int start = Environment.TickCount;
+        int lastGain = start;
+        int lastCount = Bot.TempInv.GetQuantity(DarkMakaiRune);
+        while (
+            !Bot.ShouldExit
+            && lastCount < DarkMakaiRuneStock
+            && unchecked(Environment.TickCount - start) < 180_000
+            && unchecked(Environment.TickCount - lastGain) < 45_000
+        )
+        {
+            if (!Bot.Player.Alive)
+            {
+                Bot.Wait.ForTrue(() => Bot.Player.Alive, 20);
+                continue;
+            }
+            if (!string.Equals(Bot.Player.Cell, "m1", StringComparison.OrdinalIgnoreCase))
+                core.Jump("m1", "Left");
+            if (!Bot.Player.HasTarget)
+                Bot.Combat.Attack("Dark Makai");
+            Bot.Sleep(500);
+
+            int count = Bot.TempInv.GetQuantity(DarkMakaiRune);
+            if (count > lastCount)
+            {
+                lastCount = count;
+                lastGain = Environment.TickCount;
+            }
+        }
+        LeaveCombatRoomForEquipmentChange();
+    }
+
+    // Helper mode. allowed = seats no pending account can still need (6 minus every pending account,
+    // Hydra queue or own route). Helpers already inside keep their seats first (latest finisher first),
+    // the rest by player number. Everyone else waits in /whitemap: the account farming alone at Escherion
+    // is about to take the seat, so nobody goes to help it.
+    private void HelpSuppliesAtHydra()
+    {
+        int me = GetLocalPlayerNumber();
+        HydraRoomState state = ReadHydraRoomState();
+        int pending = Army.ArmyPlayerCount - state.DoneOrder.Count;
+        int allowed = Math.Max(0, HydraSeats - pending);
+
+        List<int> helpers = state.DoneOrder
+            .Where(state.IsInside)
+            .Reverse()
+            .Concat(state.DoneOrder.Where(p => !state.IsInside(p)).OrderBy(p => p))
+            .ToList();
+        int rank = helpers.IndexOf(me);
+        bool inside = state.IsInside(me);
+
+        if (rank >= 0 && rank < allowed && (inside || state.Inside().Count < HydraSeats))
+        {
+            if (!inside)
+                Army.LogArmyActivity("Free Hydra seat; helping the Hydra room.");
+            EnterHydraRoom(state, me);
+            FightAtHydra(20);
+            return;
+        }
+
+        if (inside)
+        {
+            Army.LogArmyActivity("Done; giving up the Hydra seat and waiting in /whitemap.");
+            LeaveHydraRoom(state, me);
+            return;
+        }
+
+        Army.WaitInWhitemap();
+    }
+
+    private void FightAtHydra(int seconds)
+    {
+        CoreBots core = CoreBots.Instance;
+        if (
+            !string.Equals(Bot.Map?.Name, HydraMap, StringComparison.OrdinalIgnoreCase)
+            && !JoinMapVerified(HydraMap, "h90", "Left")
+        )
+        {
+            Bot.Sleep(2000);
+            return;
+        }
+
+        Army.EnsureSkillRotationActive();
+        int start = Environment.TickCount;
+        while (!Bot.ShouldExit && unchecked(Environment.TickCount - start) < seconds * 1000)
+        {
+            if (!Bot.Player.Alive)
+            {
+                Bot.Wait.ForTrue(() => Bot.Player.Alive, 20);
+                continue;
+            }
+            if (!string.Equals(Bot.Player.Cell, "h90", StringComparison.OrdinalIgnoreCase))
+                core.Jump("h90", "Left");
+            if (!Bot.Player.HasTarget)
+                Bot.Combat.Attack("*");
+            Bot.Sleep(500);
+        }
+    }
+    #endregion Supplies to Spin the Wheel (Hydra seats)
 
 
     // A repeatable farm quest (Legend version for members when it exists) turned in until `quant` of its
