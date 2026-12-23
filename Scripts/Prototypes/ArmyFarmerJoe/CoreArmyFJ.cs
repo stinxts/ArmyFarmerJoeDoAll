@@ -1561,6 +1561,19 @@ public class CoreArmyFJ
     // Slowest real fight seen: P2 needed 16 min solo for its 3 Trigoras Phase 2 drops (2026-11-30); 25 leaves margin.
     public int MaxFightWithoutRewardMinutes { get; set; } = 25;
 
+    // Spectator stall: the cell's monsters keep dying (teammates kill them) while this account gets no reward
+    // at all. Their HP changes made the fight look real, so it waited the full MaxFightWithoutRewardMinutes:
+    // P4 stood 16 min at the ShadowFlame Dragon while P7 killed it every ~2.5 min in the same room, P2 24 min
+    // at Gravelyn the Good (STEP4A_AI_C3_SHADOWFLAME_EMPRESS, 2026-12-23). After SpectatorDeathsBeforeNudge
+    // deaths and SpectatorMinutes without a reward it is a stall: full re-entry into the map.
+    public int SpectatorDeathsBeforeNudge { get; set; } = 3;
+    public int SpectatorMinutes { get; set; } = 4;
+
+    // Without a known objective map the house fast path uses the last map the work was seen on, after
+    // this long in a /house (longer than OffMapRecoverySeconds: the work itself may visit a house).
+    // P1 sat in /house from the manual unstick until the run ended (same objective, 2026-12-23).
+    public int OffMapRecoveryNoTargetSeconds { get; set; } = 60;
+
     // Escalation of one stall streak: relog at nudge 3 (~9 min), script restart at nudge 5 (~15 min).
     public int StallRelogAfterNudges { get; set; } = 3;
     public int StallRestartAfterNudges { get; set; } = 5;
@@ -1701,6 +1714,45 @@ public class CoreArmyFJ
     }
 
     // A kill pays XP and gold; null when it cannot be read (never counted as a kill).
+    // Monsters of the current cell whose HP went from alive to 0 since the last poll (polled every 5s, so a
+    // lower bound). Monsters that left the view (cell change) are forgotten.
+    private int CountCellMonsterDeaths(Dictionary<int, long> lastHp)
+    {
+        try
+        {
+            int deaths = 0;
+            HashSet<int> seen = new();
+            foreach (var monster in Bot.Monsters.CurrentMonsters
+                ?? Enumerable.Empty<Skua.Core.Models.Monsters.Monster>())
+            {
+                long hp = monster.HP;
+                seen.Add(monster.MapID);
+                if (lastHp.TryGetValue(monster.MapID, out long previous) && previous > 0 && hp <= 0)
+                    deaths++;
+                lastHp[monster.MapID] = hp;
+            }
+            foreach (int gone in lastHp.Keys.Where(id => !seen.Contains(id)).ToList())
+                lastHp.Remove(gone);
+            return deaths;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private bool IsPlayerAlive()
+    {
+        try
+        {
+            return Bot.Player.Alive;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private string? ReadKillSignature()
     {
         try
@@ -1860,6 +1912,11 @@ public class CoreArmyFJ
         }
         int nudges = 0;
         bool stallRelogDone = false;
+        // Last non-house map the work ran on: the return target when there is no objective map.
+        string? lastWorkMap = null;
+        Dictionary<int, long> lastCellMonsterHp = new();
+        int cellDeathsWithoutReward = 0;
+        DateTime lastSpectatorNudgeAt = DateTime.MinValue;
 
         while (!token.IsCancellationRequested && !Bot.ShouldExit)
         {
@@ -1969,8 +2026,19 @@ public class CoreArmyFJ
                 lastHardSignature = hardSignature;
                 // A relog reloads the inventory and changes this signature; that is not a reward.
                 if (!inRecoveryGrace)
+                {
                     lastHardProgress = DateTime.UtcNow;
+                    cellDeathsWithoutReward = 0;
+                }
             }
+
+            int cellDeaths = CountCellMonsterDeaths(lastCellMonsterHp);
+            if (!inRecoveryGrace && IsPlayerAlive())
+                cellDeathsWithoutReward += cellDeaths;
+            DateTime spectatorWindowStart = lastHardProgress > lastSpectatorNudgeAt ? lastHardProgress : lastSpectatorNudgeAt;
+            bool spectatorStall =
+                cellDeathsWithoutReward >= Math.Max(2, SpectatorDeathsBeforeNudge)
+                && DateTime.UtcNow - spectatorWindowStart >= TimeSpan.FromMinutes(Math.Max(2, SpectatorMinutes));
 
             if (droughtSignals != null)
             {
@@ -2057,7 +2125,8 @@ public class CoreArmyFJ
                 && DateTime.UtcNow - lastHardProgress < TimeSpan.FromMinutes(
                     Math.Max(WorkStallMinutes, MaxFightWithoutRewardMinutes)
                 );
-            bool progressed = signature != lastSignature && hardProgressRecent;
+            // Teammates' kills change monster HP too: with a spectator stall that is not this account's progress.
+            bool progressed = signature != lastSignature && hardProgressRecent && !spectatorStall;
             if (signature != lastSignature)
                 lastSignature = signature;
             if (progressed)
@@ -2077,19 +2146,27 @@ public class CoreArmyFJ
             }
 
             string? currentMap = ReadCurrentMapKey();
+            if (
+                !string.IsNullOrEmpty(currentMap)
+                && !IsHouseMap(currentMap)
+                && !string.Equals(currentMap, "whitemap", StringComparison.OrdinalIgnoreCase)
+            )
+                lastWorkMap = currentMap;
 
             // Working accounts never reach the objective loop, so they learn caps here.
             LearnMapCapFromRoomFullReports();
 
-            // Fast path: stranded in a /house without progress (needs a known objective map;
-            // otherwise the regular nudges below handle it).
-            if (objectiveMap != null && IsHouseMap(currentMap))
+            // Fast path: stranded in a /house without progress. Back to the objective map, or without one
+            // (solo steps, merges) to the last map the work ran on.
+            string? houseReturnMap = objectiveMap ?? lastWorkMap;
+            if (houseReturnMap != null && IsHouseMap(currentMap))
             {
+                int strandedSeconds = objectiveMap != null
+                    ? Math.Max(15, OffMapRecoverySeconds)
+                    : Math.Max(30, OffMapRecoveryNoTargetSeconds);
                 if (progressed || strandedSince == null)
                     strandedSince = DateTime.UtcNow;
-                else if (
-                    DateTime.UtcNow - strandedSince.Value >= TimeSpan.FromSeconds(Math.Max(15, OffMapRecoverySeconds))
-                )
+                else if (DateTime.UtcNow - strandedSince.Value >= TimeSpan.FromSeconds(strandedSeconds))
                 {
                     if (token.IsCancellationRequested || Bot.ShouldExit)
                         return;
@@ -2097,11 +2174,11 @@ public class CoreArmyFJ
                     strandedSince = null;
                     lastProgress = DateTime.UtcNow;
                     Core.Logger(
-                        $"Army objective {objectiveName}: in '/{currentMap}' for {OffMapRecoverySeconds}s without progress "
-                            + $"(manual unstick?); returning to '/{objectiveMap}'. State: {DescribeWorkState()}",
+                        $"Army objective {objectiveName}: in '/{currentMap}' for {strandedSeconds}s without progress "
+                            + $"(manual unstick?); returning to '/{houseReturnMap}'. State: {DescribeWorkState()}",
                         "StallGuard"
                     );
-                    TryStallRecovery(objectiveName, () => RejoinObjectiveMap(objectiveMap, fullReentry: false));
+                    TryStallRecovery(objectiveName, () => RejoinObjectiveMap(houseReturnMap, fullReentry: false));
                 }
                 continue;
             }
@@ -2234,7 +2311,10 @@ public class CoreArmyFJ
             if (progressed)
                 continue;
 
-            if (DateTime.UtcNow - lastProgress < TimeSpan.FromMinutes(Math.Max(1, WorkStallMinutes)))
+            if (
+                !spectatorStall
+                && DateTime.UtcNow - lastProgress < TimeSpan.FromMinutes(Math.Max(1, WorkStallMinutes))
+            )
                 continue;
 
             if (token.IsCancellationRequested || Bot.ShouldExit)
@@ -2242,6 +2322,11 @@ public class CoreArmyFJ
 
             nudges++;
             lastProgress = DateTime.UtcNow;
+            int spectatorDeaths = cellDeathsWithoutReward;
+            // The next spectator nudge needs new deaths and a new window without reward.
+            cellDeathsWithoutReward = 0;
+            if (spectatorStall)
+                lastSpectatorNudgeAt = DateTime.UtcNow;
 
             // Escalation: the nudges only move the client. When doWork itself is blocked (a wait
             // loop with no timeout), P5 sat 131 nudges (~6.5 h) in STEP3A_FORGE_WEAPON_VATH
@@ -2271,7 +2356,15 @@ public class CoreArmyFJ
 
             string action;
             Action recovery;
-            if (objectiveMap != null)
+            string? spectatorMap = objectiveMap ?? (IsHouseMap(currentMap) ? null : currentMap) ?? lastWorkMap;
+            if (spectatorStall && spectatorMap != null)
+            {
+                // Not in the fight the client shows (the "vanished" character): a real map change puts it back.
+                action =
+                    $"{spectatorDeaths} monster deaths in the cell without any reward for this account; full re-entry into '/{spectatorMap}'";
+                recovery = () => RejoinObjectiveMap(spectatorMap, fullReentry: true);
+            }
+            else if (objectiveMap != null)
             {
                 // A frozen client only wakes up with a real map change (same fix as a manual
                 // /join house), so with a known objective map every nudge is a full re-entry.
@@ -2280,7 +2373,7 @@ public class CoreArmyFJ
             }
             else if (nudges % 2 == 0)
             {
-                string? rejoinMap = IsHouseMap(currentMap) ? null : Bot.Map?.Name;
+                string? rejoinMap = IsHouseMap(currentMap) ? lastWorkMap : Bot.Map?.Name;
                 action = rejoinMap != null ? $"rejoining '/{NormalizeMapKey(rejoinMap)}'" : "no map to rejoin";
                 recovery = () =>
                 {
@@ -2294,8 +2387,9 @@ public class CoreArmyFJ
                 recovery = () => Bot.Map.Jump("Enter", "Spawn");
             }
 
+            string stallLength = spectatorStall ? $"no reward for {SpectatorMinutes}+ min" : $"no progress for {WorkStallMinutes} min";
             Core.Logger(
-                $"Army objective {objectiveName}: no progress for {WorkStallMinutes} min (nudge #{nudges}, {action}). State: {DescribeWorkState()}",
+                $"Army objective {objectiveName}: {stallLength} (nudge #{nudges}, {action}). State: {DescribeWorkState()}",
                 "StallGuard"
             );
             if (nudges >= 3)
@@ -2376,6 +2470,20 @@ public class CoreArmyFJ
                 {
                     // Same parking as Core.Relogin: the StallGuard house path returns to the objective map.
                     armyServerName = server;
+                    // A relog drops the client's bank cache and CoreBots only loads it at startup, so
+                    // CheckInventory missed banked items afterwards (Blade of Awe "Failed at buying" loop
+                    // on P1/P4/P5 for 1h+, 2026-12-19). Reload it the same way CoreBots does.
+                    try
+                    {
+                        if (Bot.Flash.GetGameObject("ui.mcPopup.currentLabel") != "\"Bank\"")
+                            Bot.Bank.Open();
+                        Bot.Bank.Load();
+                        Bot.Bank.Loaded = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        Core.Logger($"Bank reload after relog failed: {ex.Message}", "CoreArmyFJ");
+                    }
                     Core.Logger($"Relogged on {server}; parking in /house.", "CoreArmyFJ");
                     Bot.Send.Packet($"%xt%zm%house%1%{Core.Username()}%");
                     return true;
@@ -2391,6 +2499,9 @@ public class CoreArmyFJ
             Bot.Options.AutoRelogin = origAutoRelog;
         }
     }
+
+    // Relog in the middle of an objective (e.g. a shop that ignored the buy): stops the Army if no server takes it.
+    public void RelogInObjective(string reason) => StallRelog(currentObjectiveSignalBase ?? "Army", reason);
 
     private void StallRelog(string objectiveName, string reason)
     {

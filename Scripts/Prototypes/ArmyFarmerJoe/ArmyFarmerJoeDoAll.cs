@@ -42,6 +42,7 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Story/Glacera.cs
 //cs_include Scripts/Other/Classes/FrostSpiritReaver.cs
 //cs_include Scripts/Story/ShadowsOfWar/CoreSoW.cs
+//cs_include Scripts/Story/ShadowsOfChaos/CoreSoC.cs
 //cs_include Scripts/Story/AgeOfRuin/CoreAOR.cs
 //cs_include Scripts/Other/MergeShops/BocklinTreasuryMerge.cs
 //cs_include Scripts/Story/Lynaria/CoreLynaria.cs
@@ -57,6 +58,7 @@ using System.Linq;
 using Skua.Core.Interfaces;
 using Skua.Core.Models.Items;
 using Skua.Core.Models.Quests;
+using Skua.Core.Models.Shops;
 using Skua.Core.Options;
 
 public class ArmyFarmerJoeDoAll
@@ -110,6 +112,8 @@ public class ArmyFarmerJoeDoAll
     private static readonly NulgathDemandsWork NDW = new();
     private static readonly CoreNation Nation = new();
     private static readonly CoreNSOD NSoD = new();
+    // NSoD's Unenhanced Aura quest (4435/4436) needs the Necromancer class.
+    private static readonly Necromancer NSoDNecro = new();
     // Types reach AFJ through the existing includes (CoreYnR.cs); never add a //cs_include already reachable.
     private static readonly CoreLegion Legion = new();
     private static readonly SwordMaster SM = new();
@@ -290,6 +294,7 @@ public class ArmyFarmerJoeDoAll
             ("Step3C", RunStep3C),
             ("Step4A", RunStep4A),
             ("SellStarterClasses", RunSellStarterClasses),
+            ("NSoD", RunEndGameNSoD),
             ("FarmerJoeOutfit", RunFarmerJoeOutfit),
         };
 
@@ -317,6 +322,7 @@ public class ArmyFarmerJoeDoAll
         _startupBracket50DailiesDone = false;
         _startupBracket55DailiesDone = false;
         _loOCheckedDayKey = string.Empty;
+        _nsodWaitingForBarium = false;
         _activeSubgroupMaxPlayers = 0;
         _syncedClassType = ClassType.None;
     }
@@ -14397,7 +14403,7 @@ public class ArmyFarmerJoeDoAll
     {
         CoreBots core = CoreBots.Instance;
         core.Logger(
-            "Step 3B: Starting Level 80 Progression (BBoA, Dragon of Time, ArchFiend, Yami no Ronin & Dage's Scroll Fragment)..."
+            "Step 3B: Starting Level 80 Progression (BBoA, Dragon of Time, ArchFiend, Mithril PvP Amulet, Yami no Ronin & Dage's Scroll Fragment)..."
         );
 
         if (!Army.SyncArmy("STEP3B_80_START"))
@@ -14423,6 +14429,9 @@ public class ArmyFarmerJoeDoAll
             return false;
 
         if (!RunStep3BArchFiend())
+            return false;
+
+        if (!RunStep3BMithrilPvPAmulet())
             return false;
 
         if (!RunStep3BYamiNoRonin())
@@ -15599,6 +15608,46 @@ public class ArmyFarmerJoeDoAll
 
     // By class ID (as CoreYnR): "Yami no Ronin" is also a cosmetic armor (53863) that a name check matches.
     private bool HasYnR() => HasClassInInventory(53841);
+
+    // Mithril PvP Amulet +15000 (Other/MithrilPVPAmulet.cs): Diamond + Platinum amulets from Reaper
+    // (/thevoid) as synced boss steps, then each account merges it in the PvP Trophy Shop (222) and
+    // equips it. Runs before Yami no Ronin so the extra PvP health is on for the Dage PvP step.
+    // Boost gear never swaps necklaces, so it stays equipped.
+    private const int MithrilPvPAmuletId = 59667;
+    private const string MithrilPvPAmulet = "Mithril PvP Amulet +15000";
+
+    private bool RunStep3BMithrilPvPAmulet()
+    {
+        CoreBots core = CoreBots.Instance;
+        bool HasAmulet() => core.CheckInventory(MithrilPvPAmuletId);
+        bool NeedsParts() => !HasAmulet();
+        bool IsEquipped() => Bot.Inventory.IsEquipped(MithrilPvPAmuletId);
+
+        return RunCoordinatedHuntStep("STEP3B_MITHRIL_DIAMOND", 0, "thevoid", "Reaper",
+                "Diamond PvP Amulet +5500", role: ClassType.Boss, isEnabled: NeedsParts)
+            && RunCoordinatedHuntStep("STEP3B_MITHRIL_PLATINUM", 0, "thevoid", "Reaper",
+                "Platinum PvP Amulet +5000", role: ClassType.Boss, isEnabled: NeedsParts)
+            && RunSoloOkStep("STEP3B_MITHRIL_MERGE_EQUIP",
+                IsEquipped,
+                () =>
+                {
+                    if (!HasAmulet())
+                    {
+                        core.Unbank("Diamond PvP Amulet +5500", "Platinum PvP Amulet +5000");
+                        core.BuyItem(Bot.Map.Name, 222, MithrilPvPAmulet);
+                    }
+                    if (!HasAmulet() || IsEquipped())
+                        return;
+
+                    LeaveCombatRoomForEquipmentChange();
+                    if (!Army.EnsureOutOfCombatForEquip(MithrilPvPAmulet))
+                        return;
+                    core.Logger($"Equipping '{MithrilPvPAmulet}'.");
+                    core.Equip(MithrilPvPAmuletId);
+                    Bot.Wait.ForTrue(IsEquipped, 20);
+                },
+                $"Merging and equipping {MithrilPvPAmulet}");
+    }
 
     private bool RunStep3BYamiNoRonin()
     {
@@ -18650,49 +18699,24 @@ public class ArmyFarmerJoeDoAll
                 core.AddDrop(Nation.bagDrops);
                 farm();
             }, map);
-        // Materials for every 5660 round still possible today, capped by the item's max stack.
-        bool RoundFarm(string step, ClassType role, string item, int perRound, int maxStack, Action<int> farm,
-            string? map = null)
-        {
-            int Needed() => Math.Min(maxStack, perRound * Rounds());
-            return GroupFarm(step, role, () => Rounds() == 0 || Has(item, Needed()), () => farm(Needed()), map);
-        }
         bool Supplies(string step, Func<bool> done, Action farm, ClassType role = ClassType.Farm) =>
             RunSuppliesStep($"STEP4A_VHL_{step}", done, () =>
             {
                 core.AddDrop(Nation.bagDrops);
                 farm();
             }, role);
-        bool SuppliesRound(string step, string item, int perRound, int maxStack, Action<int> farm) =>
-            Supplies(step, () => Rounds() == 0 || Has(item, Math.Min(maxStack, perRound * Rounds())),
-                () => farm(Math.Min(maxStack, perRound * Rounds())));
-        int ApprovalFavorNeeded() => Math.Min(5000, 300 * Rounds());
 
-        // ---- Accept requirements (kept) and the bulk of the 5660 materials ----
+        // ---- Accept requirements (kept) ----
         if (!Supplies("VOUCHER_NONMEM", () => Rounds() == 0 || Has(voucher),
                 () => FarmNationSupplies(voucher, 1, false, () => Nation.FarmVoucher(false)))
             || !RunCoordinatedHuntStep("STEP4A_VHL_HADEAN_ONYX", 0, "tercessuinotlim", "Shadow of Nulgath", onyx, 1,
                 isTemp: false, role: ClassType.Boss, cell: "m4", pad: "Right", acceptQuest: false,
-                beforeHunt: c => c.AddDrop(onyx), isEnabled: () => Rounds() > 0 && !Has(onyx))
-            || !SuppliesRound("UNI13", Nation.Uni(13), 1, 13,
-                q => FarmNationSupplies(Nation.Uni(13), q, false, () => Nation.FarmUni13(q)))
-            || !SuppliesRound("GEM_OF_NULGATH", "Gem of Nulgath", 20, 1000,
-                q => FarmNationSupplies("Gem of Nulgath", q, true, () => Nation.FarmGemofNulgath(q)))
-            || !SuppliesRound("TAINTED_GEM", "Tainted Gem", 100, 1000,
-                q => FarmNationSupplies("Tainted Gem", q, true, () => Nation.FarmTaintedGem(q)))
-            || !RoundFarm("EMBLEM", ClassType.Farm, "Emblem of Nulgath", 20, 500, q => Nation.EmblemofNulgath(q))
-            || !GroupFarm("APPROVAL_FAVOR", ClassType.Farm,
-                () => Rounds() == 0
-                    || (Has("Nulgath's Approval", ApprovalFavorNeeded())
-                        && Has("Archfiend's Favor", ApprovalFavorNeeded())),
-                () => Nation.ApprovalAndFavor(ApprovalFavorNeeded(), ApprovalFavorNeeded()))
-            // Nulgath Shaped Chocolate: 2M gold each (/citadel), one per round.
-            || !RunCoordinatedGoldStep("STEP4A_VHL_GOLD",
-                (int)Math.Min(int.MaxValue, 2_000_000L * Math.Max(0, Rounds() - OwnedQuantity(NulgathChocolate))),
-                () => Rounds() == 0))
+                beforeHunt: c => c.AddDrop(onyx), isEnabled: () => Rounds() > 0 && !Has(onyx)))
             return false;
 
         // ---- 5660 rounds, 2 per batch (Essence of Nulgath: 50 per round, max stack 100) ----
+        // User rule (2026-12-19): farm only what the current objective needs, never the whole day's rounds or the
+        // max stack. Each batch farms the materials of its own rounds, then turns them in.
         void DoChallengeRound()
         {
             core.AddDrop(Nation.bagDrops);
@@ -18732,6 +18756,29 @@ public class ArmyFarmerJoeDoAll
             int batchTarget = OwnedQuantity(RoentgeniumName) + Math.Min(2, Rounds());
             int BatchRounds() => Math.Min(Rounds(), Math.Max(0, batchTarget - OwnedQuantity(RoentgeniumName)));
             bool BatchDone() => BatchRounds() == 0;
+            bool BatchHas(string item, int perRound) => BatchDone() || Has(item, perRound * BatchRounds());
+            string b = $"ROENT_B{batch}";
+
+            if (!Supplies($"{b}_UNI13", () => BatchHas(Nation.Uni(13), 1),
+                    () => FarmNationSupplies(Nation.Uni(13), BatchRounds(), false,
+                        () => Nation.FarmUni13(BatchRounds())))
+                || !Supplies($"{b}_GEM_OF_NULGATH", () => BatchHas("Gem of Nulgath", 20),
+                    () => FarmNationSupplies("Gem of Nulgath", 20 * BatchRounds(), true,
+                        () => Nation.FarmGemofNulgath(20 * BatchRounds())))
+                || !Supplies($"{b}_TAINTED_GEM", () => BatchHas("Tainted Gem", 100),
+                    () => FarmNationSupplies("Tainted Gem", 100 * BatchRounds(), true,
+                        () => Nation.FarmTaintedGem(100 * BatchRounds())))
+                || !GroupFarm($"{b}_EMBLEM", ClassType.Farm, () => BatchHas("Emblem of Nulgath", 20),
+                    () => Nation.EmblemofNulgath(20 * BatchRounds()))
+                || !GroupFarm($"{b}_APPROVAL_FAVOR", ClassType.Farm,
+                    () => BatchHas("Nulgath's Approval", 300) && BatchHas("Archfiend's Favor", 300),
+                    () => Nation.ApprovalAndFavor(300 * BatchRounds(), 300 * BatchRounds()))
+                // Nulgath Shaped Chocolate: 2M gold each (/citadel), one per round.
+                || !RunCoordinatedGoldStep($"STEP4A_VHL_{b}_GOLD",
+                    (int)Math.Min(int.MaxValue,
+                        2_000_000L * Math.Max(0, BatchRounds() - OwnedQuantity(NulgathChocolate))),
+                    BatchDone))
+                return false;
 
             if (!GroupFarm($"ROENT_B{batch}_ESSENCE", ClassType.Farm,
                     () => BatchDone() || Has("Essence of Nulgath", 50 * BatchRounds()),
@@ -18832,6 +18879,8 @@ public class ArmyFarmerJoeDoAll
     // with Farm, merge-shop items through the official merge (solo with helpers). Stories run the official method.
     private static readonly GooseMerge AIGooseMerge = new();
     private static readonly BrightForestMerge AIBrightForestMerge = new();
+    private static readonly CoreSoC AISoC = new();
+    private static readonly CoreSoW AISoW = new();
     private static readonly DoomLegacyMerge AIDoomLegacyMerge = new();
     private static readonly CelestialChallengerMerge AICelestialChallengerMerge = new();
     private static readonly SpoilsofLightMerge AISpoilsofLightMerge = new();
@@ -18954,6 +19003,136 @@ public class ArmyFarmerJoeDoAll
 
         const ClassType F = ClassType.Farm;
 
+        // ShadowFlame Empress: BrightForestMerge runs SoC.CompleteCoreSoC (whole Shadows of Chaos saga) and the
+        // 7768 scrap farm inside one solo merge, so the accounts drifted apart and fought its bosses alone
+        // (P2 24 min at Gravelyn the Good, P3/P4/P5 at the ShadowFlame Dragon, 2026-12-23). Split: the story
+        // between bosses runs the official calls with helpers; the 4 wiki bosses (Heart of Chaos Lv100 201k,
+        // Writhing Chaos 275k, Gravelyn the Good 270k, ShadowFlame Dragon 436k no stun) are synced Boss fights;
+        // the scraps are a group farm. Recipe (wiki): Empress = 100 Scrap + Shadowed Empress + 8 Gold Voucher 25k;
+        // Shadowed Empress = 100 Scrap + 8 Gold Voucher 25k. 7768 gives 7 Scrap per turn-in.
+        const string empress = "ShadowFlame Empress";
+        const string scrap = "ShadowFlame Armor Scrap";
+        bool NeedEmpress() => NeedCard(3) && !Has(empress);
+        int ScrapNeed() => Has("Shadowed Empress") ? 100 : 200;
+        bool SoCBoss(int questId, string map, string monster, Action kill) =>
+            RunCoordinatedStoryChain(
+                $"STEP4A_AI_C3_SOC_{questId}",
+                new[] { new CoordinatedStoryStep(questId, map, monster, kill, ClassType.Boss) },
+                NeedEmpress
+            );
+        bool ShadowFlameEmpressSteps() =>
+            StoryStep("C3_SOC_STORY_LAGUNABEACH", 7698, NeedEmpress, () =>
+                {
+                    AISoW.ShadowWar();
+                    AISoC.DualPlane();
+                    AISoC.ChaosAmulet();
+                    // CoreSoC.LagunaBeach up to the boss.
+                    Story.KillQuest(7690, "lagunabeach", "Flying Fisheye");
+                    Story.MapItemQuest(7691, "lagunabeach", 7636);
+                    Story.KillQuest(7692, "lagunabeach", "ShadowChaos Brigand");
+                    if (!Story.QuestProgression(7693))
+                    {
+                        core.EnsureAccept(7693);
+                        core.GetMapItem(7637, 5, "lagunabeach");
+                        core.HuntMonster("lagunabeach", "Chaos Kelp", "Kelp Sample", 8);
+                        core.EnsureComplete(7693);
+                    }
+                    Story.KillQuest(7694, "lagunabeach", "ShadowChaos Brigand");
+                    Story.KillQuest(7695, "lagunabeach", "Flying Fisheye");
+                    Story.MapItemQuest(7696, "lagunabeach", 7638, 3);
+                    Story.MapItemQuest(7696, "lagunabeach", 7639);
+                    Story.KillQuest(7697, "lagunabeach", "ShadowChaos Brigand");
+                    if (!Story.QuestProgression(7698))
+                    {
+                        core.EnsureAccept(7698);
+                        core.GetMapItem(7640, 1, "lagunabeach");
+                        core.HuntMonster("lagunabeach", "ShadowChaos Gunner", "Grenade", 5);
+                        core.EnsureComplete(7698);
+                    }
+                })
+            && SoCBoss(7699, "lagunabeach", "Heart of Chaos", () => Story.KillQuest(7699, "lagunabeach", "Heart of Chaos"))
+            && StoryStep("C3_SOC_STORY_LAGUNA", 7710, NeedEmpress, () =>
+                {
+                    Story.KillQuest(7700, "lagunabeach", "Flying Fisheye");
+                    // CoreSoC.Laguna up to the boss.
+                    Story.KillQuest(7702, "laguna", "ShadowChaos Brigand");
+                    Story.MapItemQuest(7703, "laguna", 7675);
+                    Story.KillQuest(7704, "laguna", "ShadowChaos Gunner");
+                    if (!Story.QuestProgression(7705))
+                    {
+                        core.EnsureAccept(7705);
+                        core.GetMapItem(7676, 1, "laguna");
+                        core.HuntMonster("laguna", "ShadowChaos Gunner", "Matchstick", 4);
+                        core.EnsureComplete(7705);
+                    }
+                    Story.KillQuest(7706, "laguna", "Captain Laguna");
+                    Story.KillQuest(7707, "laguna", "ShadowChaos Brigand");
+                    Story.KillQuest(7708, "laguna", "Chaos Roe");
+                    Story.KillQuest(7709, "laguna", "Chaos Burrower");
+                    if (!Story.QuestProgression(7710))
+                    {
+                        core.EnsureAccept(7710);
+                        core.GetMapItem(7678, 1, "laguna");
+                        core.HuntMonster("laguna", "ShadowChaos Brigand", "Monster Slain", 9);
+                        core.EnsureComplete(7710);
+                    }
+                })
+            && SoCBoss(7711, "laguna", "Writhing Chaos", () => Story.KillQuest(7711, "laguna", "Writhing Chaos"))
+            && StoryStep("C3_SOC_STORY_BRIGHTSHADOW", 7736, NeedEmpress, () =>
+                {
+                    Story.KillQuest(7712, "laguna", "Chaos Roe");
+                    AISoC.ShadowOff();
+                    // CoreSoC.BrightShadow up to the boss.
+                    Story.KillQuest(7733, "BrightShadow", "BrightFall light");
+                    if (!Story.QuestProgression(7734))
+                    {
+                        core.EnsureAccept(7734);
+                        core.HuntMonster("brightshadow", "Brightfall Guard", "Invader Slain", 10);
+                        core.EnsureComplete(7734);
+                    }
+                    Story.KillQuest(7735, "BrightShadow", "BrightFall Guard");
+                    Story.MapItemQuest(7736, "BrightShadow", 7701);
+                })
+            && SoCBoss(7737, "brightshadow", "Gravelyn the Good",
+                () => Story.KillQuest(7737, "BrightShadow", "Gravelyn the Good", AutoCompleteQuest: false))
+            // BrightShadow (7738), BrightChaos, BrightForest, BrightForestPast: no boss of the wiki list.
+            && StoryStep("C3_SOC_STORY_BRIGHTFOREST", 7766, NeedEmpress, () =>
+                {
+                    AISoC.BrightShadow();
+                    AISoC.BrightChaos();
+                    AISoC.BrightForest();
+                    AISoC.BrightForestPast();
+                })
+            && SoCBoss(7767, "brightforest", "ShadowFlame Dragon",
+                () => Story.KillQuest(7767, "BrightForest", "ShadowFlame Dragon"))
+            // The official merge loop of 7768 (30 Troops "Informed" + the Dragon), as a group farm: the whole room
+            // kills the Dragon together. Its first turn-in also completes the story quest 7768.
+            && RunGroupFarmStep(
+                "STEP4A_AI_C3_SHADOWFLAME_ARMOR_SCRAP",
+                ClassType.Boss,
+                () => !NeedEmpress() || (QDone(7768) && Has(scrap, ScrapNeed())),
+                () =>
+                {
+                    core.AddDrop(scrap);
+                    UnbankIfOwned(scrap);
+                    core.RegisterQuests(7768);
+                    try
+                    {
+                        while (!Bot.ShouldExit && !(QDone(7768) && core.CheckInventory(scrap, ScrapNeed())))
+                        {
+                            core.HuntMonster("brightforest", "Shadowflame Scout", "ShadowFlame Troops \"Informed\"", 30, log: false);
+                            core.HuntMonster("brightforest", "ShadowFlame Dragon", "ShadowFlame Dragon \"Informed\"", log: false);
+                            Bot.Wait.ForPickup(scrap);
+                        }
+                    }
+                    finally
+                    {
+                        core.CancelRegisteredQuests();
+                    }
+                },
+                "brightforest"
+            );
+
         // ---- Prerequisite stories (official methods, helpers follow) ----
         if (!StoryStep("STORY_DARKON_THE_WORLD", 8733, NeedAny, () => AIAstravia.TheWorld())
             || !StoryStep("STORY_SHADOW_OF_DOOM", 0, NeedAny, () => AIShadowofDoom.DoAll())
@@ -19026,12 +19205,8 @@ public class ArmyFarmerJoeDoAll
                 "Queen's Sage Scythe",
                 () => AIGooseMerge.BuyAllMerge("Queen's Sage Scythe")
             )
-            && Merge(
-                3,
-                "SHADOWFLAME_EMPRESS",
-                "ShadowFlame Empress",
-                () => AIBrightForestMerge.BuyAllMerge("ShadowFlame Empress")
-            )
+            && ShadowFlameEmpressSteps()
+            && Merge(3, "SHADOWFLAME_EMPRESS", empress, () => AIBrightForestMerge.BuyAllMerge(empress))
             && Drop(3, "QUEEN_OF_MONSTERS", "transformation", "Queen of Monsters", "Fragment of the Queen", 10,
                 before: () => Bot.Quests.UpdateQuest(8094))
             && DropById(3, "EMPRESS_FINGER", "firstobservatory", 13, "Empress' Finger's Ring", 3)
@@ -23798,12 +23973,38 @@ public class ArmyFarmerJoeDoAll
         if (buys <= 0)
             return;
 
-        CoreBots.Instance.BuyItem("tercessuinotlim", SwindleShopId, item, have + buys * perBuy, Log: false);
-        int bought = Bot.Inventory.GetQuantity(item) - have;
+        // CoreBots.BuyItem takes the amount to BUY, and stops the bot when that amount passes the max stack
+        // ("Requested 1023, but max stack for Tainted Gem is 1000", all 4 farmers stopped on 2026-12-19).
+        CoreBots core = CoreBots.Instance;
+        ShopItem? entry = core.GetShopItems("tercessuinotlim", SwindleShopId)
+            .FirstOrDefault(x => x.Name == item && x.Requirements.Any(r => r.Name == SwindleReceipt));
+        if (entry == null)
+        {
+            _swindleShopUnavailable = true;
+            Army.LogArmyActivity($"Swindle's shop does not sell {item} for receipts; not trying it again this run.");
+            return;
+        }
+        int maxStack = entry.MaxStack > 0 ? entry.MaxStack : 1000;
+        buys = Math.Min(buys, (maxStack - have) / perBuy);
+        if (buys <= 0)
+            return;
+
+        // A buy the server ignores (no buyItem sent, 2026-12-19) clears after a relog: relog once and try again.
+        int bought = 0;
+        for (int attempt = 1; attempt <= 2 && !Bot.ShouldExit; attempt++)
+        {
+            core.BuyItem("tercessuinotlim", SwindleShopId, entry.ID, buys * perBuy, shopItemID: entry.ShopItemID, Log: false);
+            Bot.Wait.ForTrue(() => Bot.Inventory.GetQuantity(item) > have, 10);
+            bought = Bot.Inventory.GetQuantity(item) - have;
+            if (bought > 0 || attempt == 2)
+                break;
+            Army.LogArmyActivity($"Swindle's shop did not sell {item}; relogging and trying again.");
+            Army.RelogInObjective("Swindle's shop buy failed");
+        }
         if (bought <= 0)
         {
             _swindleShopUnavailable = true;
-            Army.LogArmyActivity($"Could not buy {item} at Swindle's shop; not trying it again this run.");
+            Army.LogArmyActivity($"Could not buy {item} at Swindle's shop after a relog; not trying it again this run.");
             return;
         }
         Army.LogArmyActivity(
@@ -26435,6 +26636,238 @@ public class ArmyFarmerJoeDoAll
             }
         );
     }
+
+    #region End game: Necrotic Sword of Doom
+    // CoreNSOD.GetNSOD split into synced Army steps (plan .agents/plans/nsod.md). Recipes: /shadowfall shop 793
+    // (wiki) and quests 4433 / 4434 / 4435-4436 (QuestData.json). Bosses (Chaorrupted Armor, Colossal Primarch,
+    // Chaos Lord Iadoa, Ultra Vordred, ULTRA Sepulchure) are synced Boss fights, currency farms are group farms,
+    // and every step farms only what the next merge or turn-in needs (no PreFarm, no max stack).
+    // Void Aura: one route for the whole Army so it stays on the same maps (everyone has SDKA: 4439, everyone is
+    // a member: 4438, else Retrieve Void Auras 4432). Barium only comes from the Mine Crafting daily (1 a day):
+    // an account without it pauses its Blade/Aura parts (the Hilt part goes on) and continues on a later run.
+    private const int NSoDShopId = 793;
+    private const string NSoDName = "Necrotic Sword of Doom";
+    private const string NSoDVoidAura = "Void Aura";
+    private const string NSoDBarium = "Barium of Doom";
+    private const string NSoDBones = "Bones from the Void Realm";
+    private const string NSoDNecronomicon = "Time Lord's Necronomicon";
+    private const string NSoDHourglass = "Chaorrupted Hourglass";
+    private const string NSoDScroll = "(Necro) Scroll of Dark Arts";
+    private const string NSoDDoomBlade = "Unenhanced Doom Blade";
+    private const string NSoDHilt = "Unenhanced Hilt";
+    private bool _nsodWaitingForBarium;
+    private int _nsodVoidAuraRoute; // 0 = 4432, 1 = 4438 (members), 2 = 4439 (SDKA)
+
+    public bool RunEndGameNSoD()
+    {
+        CoreBots core = CoreBots.Instance;
+        const string P = "ENDGAME_NSOD";
+        ApplyArmyRoomSettings();
+        _nsodWaitingForBarium = false;
+
+        bool Has(string item) => core.CheckInventory(item, toInv: false);
+        bool NeedSword() => !Has(NSoDName);
+        // Blade, Aura and the final merge need Barium of Doom somewhere in their chain.
+        bool NeedSwordWithBarium() => NeedSword() && !_nsodWaitingForBarium;
+        bool BadgeDone() => core.isCompletedBefore(7652, log: false);
+
+        if (Army.AllPlayersSatisfy($"{P}_ALL_DONE", () => !NeedSword() && BadgeDone()))
+            return !Bot.ShouldExit;
+
+        bool allSdka = Army.AllPlayersSatisfy($"{P}_ROUTE_SDKA", () => Has("Sepulchure's DoomKnight Armor"));
+        bool allMembers = Army.AllPlayersSatisfy($"{P}_ROUTE_MEMBER", () => core.IsMember);
+        _nsodVoidAuraRoute = allSdka ? 2 : allMembers ? 1 : 0;
+
+        bool Blade() => NeedSwordWithBarium() && !Has("Necrotic Sword's Blade");
+        bool EnergizedBlade() => Blade() && !Has("Energized Blade");
+        bool Hilt() => NeedSword() && !Has("Necrotic Sword's Hilt");
+        bool EnergizedHilt() => Hilt() && !Has("Energized Hilt");
+        bool Aura() => NeedSwordWithBarium() && !Has("Necrotic Sword's Aura");
+        bool EnergizedAura() => Aura() && !Has("Energized Aura");
+        bool UnenhancedAura() => EnergizedAura() && !Has("Unenhanced Aura");
+
+        bool done =
+            // Blade = Energized Blade + Barium of Doom + 200 VA; Energized Blade = Unenhanced Doom Blade + BoD + 100 VA.
+            RunNSoDUnenhancedDoomBlade($"{P}_BLADE", () => EnergizedBlade() && !Has(NSoDDoomBlade))
+            && RunNSoDBariumOfDoom($"{P}_EBLADE", EnergizedBlade)
+            && RunNSoDMerge($"{P}_EBLADE", EnergizedBlade, "Energized Blade", 1, 100, NSoDDoomBlade, NSoDBarium)
+            && RunNSoDBariumOfDoom($"{P}_NSBLADE", Blade)
+            && RunNSoDMerge($"{P}_NSBLADE", Blade, "Necrotic Sword's Blade", 1, 200, "Energized Blade", NSoDBarium)
+            // Hilt = Energized Hilt + Bones + 200 VA; Energized Hilt = Unenhanced Hilt + Bones + 100 VA.
+            && RunNSoDUnenhancedHilt($"{P}_HILT", () => EnergizedHilt() && !Has(NSoDHilt))
+            && RunNSoDBones($"{P}_EHILT", EnergizedHilt, 1)
+            && RunNSoDMerge($"{P}_EHILT", EnergizedHilt, "Energized Hilt", 1, 100, NSoDHilt, NSoDBones)
+            && RunNSoDBones($"{P}_NSHILT", Hilt, 1)
+            && RunNSoDMerge($"{P}_NSHILT", Hilt, "Necrotic Sword's Hilt", 1, 200, "Energized Hilt", NSoDBones)
+            // Unenhanced Aura (4435 with class 8012, else 4436): Necromancer class, a second Unenhanced Doom Blade
+            // and Hilt, Necronomicon, Hourglass, Scroll, 10 VA. Then Energized Aura (+ Necronomicon + 150 VA) and
+            // Aura (+ Necronomicon + 300 VA).
+            && RunSoloOkStep($"{P}_NECROMANCER", () => !UnenhancedAura() || core.CheckInventory("Necromancer"),
+                () => NSoDNecro.GetNecromancer(false))
+            && RunNSoDUnenhancedDoomBlade($"{P}_AURA", () => UnenhancedAura() && !Has(NSoDDoomBlade))
+            && RunNSoDUnenhancedHilt($"{P}_AURA", () => UnenhancedAura() && !Has(NSoDHilt))
+            && RunNSoDNecronomicon($"{P}_UAURA", UnenhancedAura)
+            && RunNSoDHourglass($"{P}_UAURA", UnenhancedAura, 1)
+            && RunNSoDScroll($"{P}_UAURA", UnenhancedAura, 1)
+            && RunNSoDVoidAuras($"{P}_UAURA_VOID_AURA", UnenhancedAura, () => 10)
+            && RunNSoDQuest($"{P}_UAURA_QUEST", UnenhancedAura, () => core.CheckInventory(8012) ? 4435 : 4436,
+                "Unenhanced Aura", NSoDNecronomicon, NSoDVoidAura, NSoDDoomBlade, NSoDHourglass, NSoDScroll, NSoDHilt)
+            && RunNSoDNecronomicon($"{P}_EAURA", EnergizedAura)
+            && RunNSoDMerge($"{P}_EAURA", EnergizedAura, "Energized Aura", 1, 150, "Unenhanced Aura", NSoDNecronomicon)
+            && RunNSoDNecronomicon($"{P}_NSAURA", Aura)
+            && RunNSoDMerge($"{P}_NSAURA", Aura, "Necrotic Sword's Aura", 1, 300, "Energized Aura", NSoDNecronomicon)
+            // Sword = Blade + Hilt + Aura + Doom Heart + 800 VA.
+            && RunCoordinatedHuntStep($"{P}_DOOM_HEART", 0, "sepulchurebattle", "ULTRA Sepulchure", "Doom Heart", 1,
+                role: ClassType.Boss, isEnabled: NeedSwordWithBarium)
+            && RunNSoDMerge($"{P}_SWORD", NeedSwordWithBarium, NSoDName, 1, 800,
+                "Necrotic Sword's Blade", "Necrotic Sword's Hilt", "Necrotic Sword's Aura", "Doom Heart")
+            // Character page badge (7652, needs the sword in the inventory).
+            && RunSoloOkStep($"{P}_BADGE", () => NeedSword() || BadgeDone(), () =>
+            {
+                UnbankIfOwned(NSoDName);
+                core.EnsureAccept(7652);
+                core.HuntMonster("graveyard", "Skeletal Warrior", "Arcane Parchment", log: false);
+                core.EnsureComplete(7652);
+            });
+
+        if (done && _nsodWaitingForBarium)
+            core.Logger("NSoD: waiting for Barium from the Mine Crafting daily; the sword continues on a later run.");
+        return done && !Bot.ShouldExit;
+    }
+
+    // Void Aura with the route chosen for the whole Army (see the region header).
+    private bool RunNSoDVoidAuras(string objectiveName, Func<bool> needed, Func<int> quant) =>
+        RunGroupFarmStep(objectiveName, ClassType.Boss,
+            () => !needed() || CoreBots.Instance.CheckInventory(NSoDVoidAura, quant(), toInv: false),
+            () =>
+            {
+                UnbankIfOwned(NSoDVoidAura);
+                int target = quant();
+                switch (_nsodVoidAuraRoute)
+                {
+                    case 2:
+                        NSoD.CommandingShadowEssences(target);
+                        break;
+                    case 1:
+                        NSoD.GatheringUnstableEssences(target);
+                        break;
+                    default:
+                        NSoD.RetrieveVoidAuras(target);
+                        break;
+                }
+            });
+
+    private bool RunNSoDMerge(string step, Func<bool> needed, string item, int quant, int voidAuras,
+        params string[] materials) =>
+        RunNSoDMerge(step, needed, item, quant, () => voidAuras, materials);
+
+    // One /shadowfall NSoD shop merge: the Void Auras it costs (group farm), then the buy.
+    private bool RunNSoDMerge(string step, Func<bool> needed, string item, int quant, Func<int> voidAuras,
+        params string[] materials)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Done() => !needed() || core.CheckInventory(item, quant, toInv: false);
+        return RunNSoDVoidAuras($"{step}_VOID_AURA", () => !Done(), voidAuras)
+            && RunCoordinatedTurnInStep($"{step}_BUY", Done, Done, () =>
+            {
+                UnbankIfOwned(materials.Append(NSoDVoidAura).Append(item).ToArray());
+                int missing = quant - Bot.Inventory.GetQuantity(item);
+                if (missing <= 0)
+                    return;
+                core.BuyItem("shadowfall", NSoDShopId, item, missing);
+                Bot.Wait.ForPickup(item);
+            });
+    }
+
+    private bool RunNSoDQuest(string objectiveName, Func<bool> needed, Func<int> questId, string reward,
+        params string[] materials) =>
+        RunCoordinatedTurnInStep(objectiveName, () => !needed(), () => !needed(), () =>
+        {
+            CoreBots core = CoreBots.Instance;
+            UnbankIfOwned(materials);
+            core.AddDrop(reward);
+            core.EnsureAccept(questId());
+            core.EnsureComplete(questId());
+            Bot.Wait.ForPickup(reward);
+        });
+
+    // Barium of Doom = Barium + 50 VA. Without Barium the account pauses its Blade/Aura parts for this run.
+    private bool RunNSoDBariumOfDoom(string step, Func<bool> parentNeeded)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Needed() => parentNeeded() && !core.CheckInventory(NSoDBarium, toInv: false);
+        if (Needed() && !core.CheckInventory("Barium", toInv: false))
+        {
+            core.Logger("NSoD: no Barium left (the Mine Crafting daily gives 1 a day). Blade and Aura wait for a later run.");
+            _nsodWaitingForBarium = true;
+        }
+        return RunNSoDMerge($"{step}_BARIUM_OF_DOOM", Needed, NSoDBarium, 1, 50, "Barium");
+    }
+
+    // Bones from the Void Realm = 50 Bone Dust + 50 VA each (max stack 50).
+    private bool RunNSoDBones(string step, Func<bool> parentNeeded, int quant)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Needed() => parentNeeded() && !core.CheckInventory(NSoDBones, quant, toInv: false);
+        int ToBuy() => Math.Max(0, quant - OwnedQuantity(NSoDBones));
+        return RunGroupFarmStep($"{step}_BONE_DUST", ClassType.Farm,
+                () => !Needed() || core.CheckInventory("Bone Dust", 50 * ToBuy(), toInv: false),
+                () => Farm.BattleUnderB("Bone Dust", 50 * ToBuy()))
+            && RunNSoDMerge($"{step}_BONES", Needed, NSoDBones, quant, () => 50 * ToBuy(), "Bone Dust");
+    }
+
+    // Unenhanced Doom Blade, quest 4433: Blade Essence + Barium of Doom + 10 VA.
+    private bool RunNSoDUnenhancedDoomBlade(string step, Func<bool> needed) =>
+        RunCoordinatedHuntStep($"{step}_BLADE_ESSENCE", 0, "chaoscrypt", "Chaorrupted Armor", "Blade Essence", 1,
+            role: ClassType.Boss, isEnabled: needed)
+        && RunNSoDBariumOfDoom($"{step}_UDB", needed)
+        && RunNSoDVoidAuras($"{step}_UDB_VOID_AURA", needed, () => 10)
+        && RunNSoDQuest($"{step}_UDB_4433", needed, () => 4433, NSoDDoomBlade, "Blade Essence", NSoDBarium,
+            NSoDVoidAura);
+
+    // Unenhanced Hilt, quest 4434: Primarch's Hilt + 800 Cavern Celestite + 50 Bones + 5000 Undead Energy + 10 VA.
+    private bool RunNSoDUnenhancedHilt(string step, Func<bool> needed)
+    {
+        CoreBots core = CoreBots.Instance;
+        return RunCoordinatedHuntStep($"{step}_PRIMARCH", 0, "bosschallenge", "Colossal Primarch", "Primarch's Hilt", 1,
+                role: ClassType.Boss, isEnabled: needed)
+            && RunGroupFarmStep($"{step}_CAVERN_CELESTITE", ClassType.Farm,
+                () => !needed() || core.CheckInventory("Cavern Celestite", 800, toInv: false),
+                () => NSoD.CavernCelestite(800))
+            && RunGroupFarmStep($"{step}_UNDEAD_ENERGY", ClassType.Farm,
+                () => !needed() || core.CheckInventory("Undead Energy", 5000, toInv: false),
+                () => Farm.BattleUnderB("Undead Energy", 5000))
+            && RunNSoDBones($"{step}_UH", needed, 50)
+            && RunNSoDVoidAuras($"{step}_UH_VOID_AURA", needed, () => 10)
+            && RunNSoDQuest($"{step}_UH_4434", needed, () => 4434, NSoDHilt, "Primarch's Hilt", "Cavern Celestite",
+                NSoDBones, "Undead Energy", NSoDVoidAura);
+    }
+
+    // Time Lord's Necronomicon = 10 Chaorrupted Hourglass + 1 Scroll of Dark Arts + 100 VA.
+    private bool RunNSoDNecronomicon(string step, Func<bool> parentNeeded)
+    {
+        bool Needed() => parentNeeded() && !CoreBots.Instance.CheckInventory(NSoDNecronomicon, toInv: false);
+        return RunNSoDHourglass($"{step}_TLN", Needed, 10)
+            && RunNSoDScroll($"{step}_TLN", Needed, 1)
+            && RunNSoDMerge($"{step}_TLN", Needed, NSoDNecronomicon, 1, 100, NSoDHourglass, NSoDScroll);
+    }
+
+    // Chaorrupted Hourglass from Chaos Lord Iadoa. His Astral Shift halves the haste of anyone without
+    // Dragonoid of Hours, so the Dragonoid comes first (as in 13LoC and DoT).
+    private bool RunNSoDHourglass(string step, Func<bool> needed, int quant)
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Enabled() => needed() && !core.CheckInventory(NSoDHourglass, quant, toInv: false);
+        return RunCoordinatedHuntStep($"{step}_DRAGONOID", 0, "mqlesson", "Dragonoid", "Dragonoid of Hours", 1,
+                role: ClassType.Solo, isEnabled: Enabled)
+            && RunCoordinatedHuntStep($"{step}_IADOA", 0, "timespace", "Chaos Lord Iadoa", NSoDHourglass, quant,
+                role: ClassType.Boss, isEnabled: Enabled, beforeHunt: _ => UnbankIfOwned("Dragonoid of Hours"));
+    }
+
+    private bool RunNSoDScroll(string step, Func<bool> needed, int quant) =>
+        RunCoordinatedHuntStep($"{step}_ULTRA_VORDRED", 0, "epicvordred", "Ultra Vordred", NSoDScroll, quant,
+            role: ClassType.Boss, isEnabled: needed);
+    #endregion End game: Necrotic Sword of Doom
 
     private bool AcquireOutfitPetStep(
         string objectiveName,
