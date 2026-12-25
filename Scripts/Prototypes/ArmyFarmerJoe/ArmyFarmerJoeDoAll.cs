@@ -21325,7 +21325,9 @@ public class ArmyFarmerJoeDoAll
     // Roles follow the account's POSITION INSIDE ITS ROOM, not its player number, so every room
     // keeps a working composition when a map cap splits the Army (7 -> 4+3, 3+2+2, ...).
     //   Room seat 1: DPS | 2: StoneCrusher | 3: ArchPaladin | 4: Lord of Order
-    //   Seats 5-7 (all 7 together): VDK, Bard, Shaman (same layout as the LoneWolf 7-player armies).
+    //   Seats 5-7 (all 7 together): Verus DoomKnight (debuffs) | Legion Revenant (damage buff) | second DPS.
+    // Order: group and ultra ratings of the Simplified classes guide (2026-12-24). Void Highlord leads the second DPS
+    // seat so it rarely repeats seat 1.
     //   Two-player room: DPS + ArchPaladin (heals so the pair survives).
     // Every account obtains every Army class, so any account can fill any seat.
     // Pools are "best class the account owns": popular/paid classes are used only if already owned.
@@ -21333,35 +21335,53 @@ public class ArmyFarmerJoeDoAll
 
     private static readonly string[] DpsClasses =
     {
+        "Chrono ShadowSlayer",
+        "Chrono ShadowHunter",
+        "Arcana Invoker",
         "Phantasm Chronomancer",
         "Phantom Chronomancer",
-        "Legion Revenant",
-        "Chaos Avenger",
-        "Arcana Invoker",
-        "King's Echo",
-        "Verus DoomKnight",
-        "Guardian",
-        "Chrono ShadowHunter",
-        "Chrono ShadowSlayer",
+        "CardClasher",
+        "CardClasher Ace",
         "Void Highlord",
         "Void Highlord (IoDA)",
         "Debris Highlord",
-        "Kathool Adept",
-        "Dragon of Time",
-        "Martial Artist",
-        "Master Martial Artist",
+        "King's Echo",
+        "Legion Revenant",
+        "Lich",
+        "Timeless Dark Caster",
+        "Arcane Dark Caster",
+        "Mystical Dark Caster",
+        "Guardian",
+        "Chaos Avenger",
+        "Verus DoomKnight",
         "Chaos Slayer Berserker",
         "Chaos Slayer Mystic",
         "Chaos Slayer Cleric",
         "Chaos Slayer Thief",
+        "Chaos Champion Prime",
+        "Dark Chaos Berserker",
+        "Chaos Shaper",
+        "Infinity Knight",
+        "Interstellar Knight",
+        "Martial Artist",
+        "Master Martial Artist",
         "Scion of Flames",
-        "Frost SpiritReaver",
-        "Cryomancer",
+        "Kathool Adept",
+        "Dragon of Time",
         "Dragonslayer General",
+        "ShadowFlame DragonLord",
+        "Cryomancer",
+        "Dark Cryomancer",
+        "Sakura Cryomancer",
         "Glacial Berserker",
         "Dragonslayer",
+        "Frost SpiritReaver",
         "Ninja",
+        "Ninja Warrior",
+        "Assassin",
         "Rogue",
+        "Rogue (Rare)",
+        "Renegade",
     };
 
     // Room Limit 1 maps (/celestialarena*, /vordredboss, ...): no support can join, so every account
@@ -21384,56 +21404,83 @@ public class ArmyFarmerJoeDoAll
         "Oracle",
         "Healer (Rare)",
         "Healer",
+        "Acolyte",
+        "Witch",
     };
 
     private static readonly string[] ArchPaladinSeatClasses =
     {
         "ArchPaladin",
         "Paladin Chronomancer",
+        "Obsidian Paladin Chronomancer",
         "Healer (Rare)",
         "Oracle",
         "Healer",
+        "Acolyte",
+        "Witch",
     };
 
     private static readonly string[] LordOfOrderSeatClasses =
     {
         "Lord of Order",
+        "Legendary Hero",
+        "Dark Legendary Hero",
         "Archfiend",
         "Arachnomancer",
         "Shaman",
         "Mage (Rare)",
         "Mage",
+        "Sorcerer",
         "Oracle",
     };
 
     private static readonly string[] VerusSeatClasses =
     {
         "Verus DoomKnight",
+        "Arachnomancer",
+        "Archfiend",
+        "Chaos Avenger",
         "Kathool Adept",
-        "Glacial Berserker",
-        "ShadowScythe General",
         "Evolved Shaman",
-        "Master Ranger",
         "Oracle",
         "Healer (Rare)",
         "Healer",
+        "Acolyte",
+        "Witch",
     };
 
-    private static readonly string[] BardSeatClasses =
+    private static readonly string[] LegionRevenantSeatClasses =
     {
+        "Legion Revenant",
         "Bard",
         "Troubador of Love",
         "Oracle",
         "Healer (Rare)",
         "Healer",
+        "Acolyte",
+        "Witch",
     };
 
-    private static readonly string[] ShamanSeatClasses =
+    private static readonly string[] SecondDpsSeatClasses =
     {
+        "Void Highlord",
+        "Void Highlord (IoDA)",
+        "Debris Highlord",
+        "Arcana Invoker",
+        "Guardian",
+        "Chaos Slayer Berserker",
+        "Chaos Slayer Mystic",
+        "Chaos Slayer Cleric",
+        "Chaos Slayer Thief",
+        "Chaos Champion Prime",
+        "Dark Chaos Berserker",
+        "King's Echo",
         "Shaman",
         "Evolved Shaman",
         "Healer (Rare)",
         "Healer",
+        "Acolyte",
+        "Witch",
     };
 
     // Second farm support when all 7 share one room (seat 5).
@@ -21591,8 +21638,8 @@ public class ArmyFarmerJoeDoAll
             2 => ArchPaladinSeatClasses,
             3 => LordOfOrderSeatClasses,
             4 => VerusSeatClasses,
-            5 => BardSeatClasses,
-            _ => ShamanSeatClasses,
+            5 => LegionRevenantSeatClasses,
+            _ => SecondDpsSeatClasses,
         };
     }
 
