@@ -21332,11 +21332,10 @@ public class ArmyFarmerJoeDoAll
     // Every account obtains every Army class, so any account can fill any seat.
     // Pools are "best class the account owns": popular/paid classes are used only if already owned.
     // Same-skill variants (LoneWolf AlternateClassNames) sit next to their main class.
+    // Chrono ShadowSlayer/ShadowHunter are left out of every list on purpose: Skua does not play them properly.
 
     private static readonly string[] DpsClasses =
     {
-        "Chrono ShadowSlayer",
-        "Chrono ShadowHunter",
         "Arcana Invoker",
         "Phantasm Chronomancer",
         "Phantom Chronomancer",
@@ -21504,8 +21503,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly string[] FarmClasses =
     {
         // SS+ (70+ kills per minute)
-        "Chrono ShadowSlayer",
-        "Chrono ShadowHunter",
         "Kathool Adept",
         // S+
         "Arcana Invoker",
