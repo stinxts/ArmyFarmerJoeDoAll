@@ -16192,13 +16192,6 @@ public class ArmyFarmerJoeDoAll
     // Voice in the Sea (Vigil), Cold Thunder (Bananach's Last Will), Flame of the Beyond (zone A/B walk).
     private bool RunStep3CAgeOfRuinStory()
     {
-        CoreBots core = CoreBots.Instance;
-        bool NeedsAOR() =>
-            !core.CheckInventory("Scion of Flames", 1, toInv: false)
-            || !core.CheckInventory("Kathool Adept", 1, toInv: false)
-            || (Bot.Player.Level >= 80 && !core.CheckInventory("King's Echo", 1, toInv: false));
-        bool StoryDone(int questId) => !NeedsAOR() || IsStoryQuestDone(questId);
-
         // Last story quest of each slot (QuestData): SoW 471 (8868) / 488 (9125), Termina+Ashray..Twilight 508 (9268),
         // YulgarAria 509 (9274), Midnight..SeaVoice 511 (9351), Balemorale..Loughshine 556 (9764),
         // NaoiseGrave..ColdThunder 557 (9851), Thelima..Aiwass 609 (10384), Albedo..RubedoPeak 616 (10714),
@@ -16206,37 +16199,69 @@ public class ArmyFarmerJoeDoAll
         if (
             Army.AllPlayersSatisfy(
                 "STEP3C_AOR_ALL_DONE",
-                () => !NeedsAOR()
+                () => !AORNeeded()
                     || new[] { 8868, 9125, 9268, 9274, 9351, 9764, 9851, 10384, 10714, 10734 }.All(IsStoryQuestDone)
             )
         )
             return !Bot.ShouldExit;
 
-        bool Chain(string zone, params CoordinatedStoryStep[] steps) =>
-            RunCoordinatedStoryChain($"STEP3C_AOR_{zone}", steps, isEnabled: NeedsAOR);
+        return RunAORShadowsOfWar()
+            && RunAORSeaZones()
+            && RunAORSkyeArc()
+            && RunAORAlchemyArc();
+    }
 
-        // Helpers follow "*" when the official monster name carries a trailing space ("Warden Iseul ").
-        CoordinatedStoryStep HuntAny(int questId, string map, ClassType role, (int Id, int Quant)[]? mapItems,
-            params (string Monster, string Item, int Quant)[] hunts) =>
-            new(questId, map, "*", c =>
-            {
-                c.EnsureAccept(questId);
-                foreach ((int id, int quant) in mapItems ?? Array.Empty<(int, int)>())
-                    c.GetMapItem(id, quant, map);
-                foreach ((string monster, string item, int quant) in hunts)
-                    c.HuntMonster(map, monster, item, quant);
-                c.EnsureComplete(questId);
-            }, role);
+    private bool AORNeeded() =>
+        !CoreBots.Instance.CheckInventory("Scion of Flames", 1, toInv: false)
+        || !CoreBots.Instance.CheckInventory("Kathool Adept", 1, toInv: false)
+        || (Bot.Player.Level >= 80 && !CoreBots.Instance.CheckInventory("King's Echo", 1, toInv: false));
 
-        (int, int)[] Items(params int[] ids) => ids.Select(id => (id, 1)).ToArray();
+    private bool AORStoryDone(int questId) => !AORNeeded() || IsStoryQuestDone(questId);
 
+    private bool AORChain(string zone, params CoordinatedStoryStep[] steps) =>
+        RunCoordinatedStoryChain($"STEP3C_AOR_{zone}", steps, isEnabled: AORNeeded);
+
+    // Helpers follow "*" when the official monster name carries a trailing space ("Warden Iseul ").
+    private CoordinatedStoryStep StoryHuntAny(int questId, string map, ClassType role, (int Id, int Quant)[]? mapItems,
+        params (string Monster, string Item, int Quant)[] hunts) =>
+        new(questId, map, "*", c =>
+        {
+            c.EnsureAccept(questId);
+            foreach ((int id, int quant) in mapItems ?? Array.Empty<(int, int)>())
+                c.GetMapItem(id, quant, map);
+            foreach ((string monster, string item, int quant) in hunts)
+                c.HuntMonster(map, monster, item, quant);
+            c.EnsureComplete(questId);
+        }, role);
+
+    // Map item first, then a KillMonster in a fixed cell (WarWick Forest 10682/10684).
+    private CoordinatedStoryStep StoryCellMapHunt(
+        int questId,
+        string map,
+        int mapItemId,
+        string cell,
+        string item,
+        int quant
+    ) =>
+        new(questId, map, "*", c =>
+        {
+            c.EnsureAccept(questId);
+            c.GetMapItem(mapItemId, 1, map);
+            c.KillMonster(map, cell, "Left", "*", item, quant);
+            c.EnsureComplete(questId);
+        }, ClassType.Solo);
+
+    private static (int, int)[] StoryItems(params int[] ids) => ids.Select(id => (id, 1)).ToArray();
+
+    private bool RunAORShadowsOfWar()
+    {
         const ClassType F = ClassType.Farm;
         const ClassType S = ClassType.Solo;
         const ClassType B = ClassType.Boss;
 
         return
             // ---- Shadows of War (CoreSoW.ManaCradle chain: RuinedCrown -> ... -> ManaCradle) ----
-            Chain("SOW_RUINEDCROWN",
+            AORChain("SOW_RUINEDCROWN",
                 StoryMapItems(8778, "ruinedcrown", 10380, 10382, 10383),
                 StoryHunt(8779, "ruinedcrown", F, null,
                     ("Mana-Burdened Knight", "Busted Helmet", 7), ("Mana-Burdened Minion", "Brittle Bone", 7)),
@@ -16248,9 +16273,9 @@ public class ArmyFarmerJoeDoAll
                 StoryMapItem(8784, "ruinedcrown", 10385, 6),
                 StoryKill(8783, "ruinedcrown", "Frenzied Mana"),
                 StoryKill(8785, "ruinedcrown", "Mana-Burdened Mage"),
-                StoryHunt(8786, "ruinedcrown", F, Items(10386), ("Frenzied Mana", "Frienzied Mana Cleared", 6)),
+                StoryHunt(8786, "ruinedcrown", F, StoryItems(10386), ("Frenzied Mana", "Frienzied Mana Cleared", 6)),
                 StoryKill(8787, "ruinedcrown", "Calamitous Warlic", B))
-            && Chain("SOW_TIMEKEEP",
+            && AORChain("SOW_TIMEKEEP",
                 StoryMapItems(8803, "timekeep", 10455, 10456, 10457),
                 StoryKill(8804, "timekeep", "Decaying Locust"),
                 StoryKill(8805, "timekeep", "Distorted Imp"),
@@ -16263,25 +16288,25 @@ public class ArmyFarmerJoeDoAll
                 StoryHunt(8811, "timekeep", F, null,
                     ("Mumbler", "Mumbler Crushed", 7), ("Decaying Locust", "Locust Smashed", 7)),
                 StoryKill(8812, "timekeep", "Mal-formed Gar", B))
-            && Chain("SOW_STREAMWAR",
+            && AORChain("SOW_STREAMWAR",
                 StoryHunt(8814, "streamwar", F, null, ("Decaying Locust", "Timestream Medal", 5)),
                 StoryKill(8816, "streamwar", "Mumbler"),
                 StoryKill(8817, "streamwar", "Decaying Locust"),
                 StoryKill(8818, "streamwar", "False Wyvern", S),
                 StoryKill(8819, "streamwar", "Second Speaker", B))
-            && Chain("SOW_DEADLINES",
+            && AORChain("SOW_DEADLINES",
                 StoryMapItem(8859, "deadlines", 10601, 6),
-                StoryHunt(8860, "deadlines", F, Items(10602), ("Frenzied Mana", "Mana Dispelled", 6)),
-                StoryHunt(8861, "deadlines", F, Items(10603, 10604), ("Shadowfall Warrior", "Shadowfall Helm", 7)),
-                StoryHunt(8862, "deadlines", F, Items(10605, 10606), ("Swordhaven Knight", "Knight's Crest", 7)),
-                StoryHunt(8863, "deadlines", F, Items(10607, 10608), ("Shadowfall Warrior", "Shadowfall Bones", 7)),
-                StoryHunt(8864, "deadlines", F, Items(10609, 10610), ("Swordhaven Knight", "Knight's Armaments", 7)),
-                StoryHunt(8865, "deadlines", F, Items(10611, 10612), ("Frenzied Mana", "Mana Dissipated", 6)),
-                StoryHunt(8866, "deadlines", F, Items(10613), ("Chaos Mage", "Mage Hoods", 6)),
-                StoryHunt(8867, "deadlines", F, Items(10614), ("Frenzied Mana", "Mana Cleared", 6)),
+                StoryHunt(8860, "deadlines", F, StoryItems(10602), ("Frenzied Mana", "Mana Dispelled", 6)),
+                StoryHunt(8861, "deadlines", F, StoryItems(10603, 10604), ("Shadowfall Warrior", "Shadowfall Helm", 7)),
+                StoryHunt(8862, "deadlines", F, StoryItems(10605, 10606), ("Swordhaven Knight", "Knight's Crest", 7)),
+                StoryHunt(8863, "deadlines", F, StoryItems(10607, 10608), ("Shadowfall Warrior", "Shadowfall Bones", 7)),
+                StoryHunt(8864, "deadlines", F, StoryItems(10609, 10610), ("Swordhaven Knight", "Knight's Armaments", 7)),
+                StoryHunt(8865, "deadlines", F, StoryItems(10611, 10612), ("Frenzied Mana", "Mana Dissipated", 6)),
+                StoryHunt(8866, "deadlines", F, StoryItems(10613), ("Chaos Mage", "Mage Hoods", 6)),
+                StoryHunt(8867, "deadlines", F, StoryItems(10614), ("Frenzied Mana", "Mana Cleared", 6)),
                 StoryKill(8868, "deadlines", "Eternal Dragon", B))
-            && Chain("SOW_WORLDSCORE",
-                StoryHunt(8956, "worldscore", S, Items(10877), ("False Wyvern", "Disintegrating Scale", 10)),
+            && AORChain("SOW_WORLDSCORE",
+                StoryHunt(8956, "worldscore", S, StoryItems(10877), ("False Wyvern", "Disintegrating Scale", 10)),
                 StoryHunt(
                     8957,
                     "worldscore",
@@ -16289,16 +16314,16 @@ public class ArmyFarmerJoeDoAll
                     new[] { (10878, 5) },
                     ("Elemental Attempt", "Pulsating Mana Residue", 12)
                 ),
-                StoryHunt(8958, "worldscore", F, Items(10879), ("Infernal Mockery", "Waxen Horns", 12)),
+                StoryHunt(8958, "worldscore", F, StoryItems(10879), ("Infernal Mockery", "Waxen Horns", 12)),
                 StoryHunt(8959, "worldscore", F, new[] { (10880, 4) }, ("Infernal Mockery", "Infernal Shoved", 10)),
-                StoryHunt(8960, "worldscore", F, Items(10881), ("Elemental Attempt", "Vanquished Elemental", 14)),
+                StoryHunt(8960, "worldscore", F, StoryItems(10881), ("Elemental Attempt", "Vanquished Elemental", 14)),
                 StoryMapItem(8961, "worldscore", 10882, 4),
                 StoryKill(8962, "worldscore", "Crystalized Mana"),
-                StoryHunt(8963, "worldscore", F, Items(10883), ("Infernal Mockery", "Rubbery Wings", 14)),
-                StoryHunt(8964, "worldscore", F, Items(10884), ("Elemental Attempt", "Sterile Mana", 16)),
+                StoryHunt(8963, "worldscore", F, StoryItems(10883), ("Infernal Mockery", "Rubbery Wings", 14)),
+                StoryHunt(8964, "worldscore", F, StoryItems(10884), ("Elemental Attempt", "Sterile Mana", 16)),
                 StoryKill(8965, "worldscore", "Mask of Tranquility", B))
             // Malgor and The Mainyu: the official uses a Dodge class; here the Army fights them (no dodge).
-            && Chain("SOW_MANACRADLE",
+            && AORChain("SOW_MANACRADLE",
                 StoryKill(9116, "manacradle", "Elemental Attempt"),
                 StoryKill(9117, "manacradle", "Crystalized Mana"),
                 StoryMapItemSet(9118, "manacradle", (11268, 3), (11269, 3)),
@@ -16307,47 +16332,55 @@ public class ArmyFarmerJoeDoAll
                 StoryKill(9120, "manacradle", "Dark Tainted Mana"),
                 StoryKill(9121, "manacradle", "Darkness Elemental"),
                 StoryMapItem(9122, "manacradle", 11270, 5),
-                StoryHunt(9123, "manacradle", F, Items(11271),
+                StoryHunt(9123, "manacradle", F, StoryItems(11271),
                     ("Darkness Elemental", "Dark Shard", 10), ("Dark Tainted Mana", "Dark Residue", 10)),
                 StoryKill(9124, "manacradle", "Malgor", B),
-                StoryKill(9125, "manacradle", "The Mainyu", B))
+                StoryKill(9125, "manacradle", "The Mainyu", B));
+    }
 
+    private bool RunAORSeaZones()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+        const ClassType B = ClassType.Boss;
+
+        return
             // ---- Age of Ruin: Termina Temple + the sea zones ----
-            && Chain("TERMINATEMPLE",
+            AORChain("TERMINATEMPLE",
                 StoryHunt(
                     9213,
                     "terminatemple",
                     F,
-                    Items(11625, 11626, 11627),
+                    StoryItems(11625, 11626, 11627),
                     ("Termina Defender", "Defender Trained", 7)
                 ),
                 StoryHunt(
                     9214,
                     "terminatemple",
                     F,
-                    Items(11628, 11629, 11630),
+                    StoryItems(11628, 11629, 11630),
                     ("Clandestine Guard", "Guard Fought", 7)
                 ))
-            && Chain("ASHRAY",
+            && AORChain("ASHRAY",
                 StoryKill(9225, "ashray", "Kitefin Shark Bait"),
-                StoryHunt(9226, "ashray", F, Items(11663, 11664), ("Ashray Fisherman", "Fisherman's Trident", 4)),
+                StoryHunt(9226, "ashray", F, StoryItems(11663, 11664), ("Ashray Fisherman", "Fisherman's Trident", 4)),
                 StoryKill(9227, "ashray", "Ghostly Eel"),
-                StoryHunt(9228, "ashray", F, Items(11665), ("Stagnant Water", "Elemental Cleared", 8)),
-                StoryHunt(9229, "ashray", F, Items(11666), ("Ashray Fisherman", "Fisherman Repelled", 8)),
+                StoryHunt(9228, "ashray", F, StoryItems(11665), ("Stagnant Water", "Elemental Cleared", 8)),
+                StoryHunt(9229, "ashray", F, StoryItems(11666), ("Ashray Fisherman", "Fisherman Repelled", 8)),
                 StoryKill(9230, "ashray", "Kitefin Shark Bait"),
-                StoryHunt(9231, "ashray", F, Items(11667), ("Ghostly Eel", "Excorsized Eel", 8)),
-                StoryHunt(9232, "ashray", F, Items(11668), ("Stagnant Water", "Water Samples", 3)),
+                StoryHunt(9231, "ashray", F, StoryItems(11667), ("Ghostly Eel", "Excorsized Eel", 8)),
+                StoryHunt(9232, "ashray", F, StoryItems(11668), ("Stagnant Water", "Water Samples", 3)),
                 StoryMapItems(9233, "ashray", 11669, 11670),
                 StoryKill(9234, "ashray", "Seafoam Elemental", B))
-            && Chain("SUNLIGHTZONE",
+            && AORChain("SUNLIGHTZONE",
                 StoryKill(9242, "sunlightzone", "Blighted Water"),
                 StoryKill(9243, "sunlightzone", "Spectral Jellyfish"),
-                StoryHunt(9244, "sunlightzone", F, Items(11705, 11706), ("Blighted Water", "Mopped Water", 6)),
+                StoryHunt(9244, "sunlightzone", F, StoryItems(11705, 11706), ("Blighted Water", "Mopped Water", 6)),
                 StoryHunt(9245, "sunlightzone", F, new[] { (11707, 3) }, ("Spectral Jellyfish", "Jelly Filling", 6)),
                 StoryHunt(9246, "sunlightzone", F, null,
                     ("Spectral Jellyfish", "Stinging Tentacles", 6), ("Blighted Water", "Grainy Water", 6)),
                 StoryMapItems(9247, "sunlightzone", 11708, 11709, 11710),
-                StoryHunt(9248, "sunlightzone", F, Items(11711), ("Astravian Illusion", "Astravian Dispelled", 10)),
+                StoryHunt(9248, "sunlightzone", F, StoryItems(11711), ("Astravian Illusion", "Astravian Dispelled", 10)),
                 StoryHunt(
                     9249,
                     "sunlightzone",
@@ -16355,9 +16388,9 @@ public class ArmyFarmerJoeDoAll
                     new[] { (11712, 5) },
                     ("Infernal Illusion", "Infernal Dispelled", 10)
                 ),
-                StoryHunt(9250, "sunlightzone", F, Items(11713), ("Seraphic Illusion", "Seraph Dispelled", 10)),
+                StoryHunt(9250, "sunlightzone", F, StoryItems(11713), ("Seraphic Illusion", "Seraph Dispelled", 10)),
                 StoryKill(9251, "sunlightzone", "Marine Snow", B))
-            && Chain("TWILIGHTZONE",
+            && AORChain("TWILIGHTZONE",
                 StoryKill(9258, "twilightzone", "Whale Louse"),
                 StoryKill(9259, "twilightzone", "Polymelia Lamprey"),
                 StoryMapItemSet(9260, "twilightzone", (11749, 1), (11750, 4)),
@@ -16372,20 +16405,20 @@ public class ArmyFarmerJoeDoAll
                 StoryHunt(9267, "twilightzone", B, null, ("Leviathan", "Leviathan Fought", 1)),
                 StoryMapItem(9268, "twilightzone", 11756))
             // Yulgar's Aria (slot 509): part of AOR.DoAll, independent of the zones after it.
-            && Chain("YULGARARIA",
+            && AORChain("YULGARARIA",
                 StoryKill(9270, "twilightzone", "Polymelia Lamprey"),
                 StoryKill(9271, "sunlightzone", "Blighted Water"),
                 StoryHunt(9272, "sunlightzone", F, null,
                     ("Infernal Illusion", "Infernal Dispersed", 4), ("Astravian Illusion", "Astravian Dispersed", 4)),
                 StoryKill(9273, "sunlightzone", "Marine Snow", B),
                 StoryHunt(9274, "twilightzone", B, null, ("Leviathan", "Leviathan's Tendril", 3)))
-            && Chain("MIDNIGHTZONE",
+            && AORChain("MIDNIGHTZONE",
                 StoryMapItems(9292, "midnightzone", 11842, 11843, 11844),
-                StoryHunt(9293, "midnightzone", F, Items(11845), ("Polymelia Lamprey", "Lamprey Limb", 8)),
+                StoryHunt(9293, "midnightzone", F, StoryItems(11845), ("Polymelia Lamprey", "Lamprey Limb", 8)),
                 StoryHunt(9294, "midnightzone", F, null,
                     ("Vowed Shadowslayer", "Slayer Subdued", 8), ("Vowed Shadowslayer", "Key Card", 1)),
-                StoryHunt(9295, "midnightzone", F, Items(11846), ("Undead Prisoner", "Prisoner Subdued", 10)),
-                StoryHunt(9296, "midnightzone", F, Items(11847),
+                StoryHunt(9295, "midnightzone", F, StoryItems(11846), ("Undead Prisoner", "Prisoner Subdued", 10)),
+                StoryHunt(9296, "midnightzone", F, StoryItems(11847),
                     ("Undead Prisoner", "Bone Sample", 6), ("Vowed Shadowslayer", "Slayer's Written Vow", 6)),
                 StoryHunt(9297, "midnightzone", F, new[] { (11848, 3) }, ("Shadow Viscera", "Viscera Sample", 6)),
                 StoryKill(9298, "midnightzone", "Venerated Wraith"),
@@ -16393,107 +16426,115 @@ public class ArmyFarmerJoeDoAll
                     ("Shadow Viscera", "Shadow Captured", 7), ("Venerated Wraith", "Wraith Appeased", 7)),
                 StoryMapItemSet(9300, "midnightzone", (11849, 4), (11850, 1)),
                 StoryHunt(9301, "midnightzone", B, null, ("Sparagmos", "Sparagmos A.I. Defeated", 1)))
-            && Chain("ABYSSALZONE",
-                StoryHunt(9306, "abyssalzone", F, Items(11914), ("Kitefin Shark Bait", "Shark Fin", 8)),
+            && AORChain("ABYSSALZONE",
+                StoryHunt(9306, "abyssalzone", F, StoryItems(11914), ("Kitefin Shark Bait", "Shark Fin", 8)),
                 StoryMapItemSet(9307, "abyssalzone", (11893, 6), (11894, 1)),
                 StoryKill(9308, "abyssalzone", "Blighted Water"),
                 StoryHunt(9309, "abyssalzone", F, new[] { (11895, 3) }, ("Shadow Viscera", "Shadow Sample", 7)),
                 StoryHunt(9310, "abyssalzone", F, null,
                     ("Shadow Viscera", "Shadow Organs", 6), ("Blighted Water", "Decayed Elemental Gem", 6)),
-                StoryHunt(9311, "abyssalzone", F, Items(11896), ("Foam Scavenger", "Foamy Residue", 10)),
+                StoryHunt(9311, "abyssalzone", F, StoryItems(11896), ("Foam Scavenger", "Foamy Residue", 10)),
                 StoryMapItemSet(9312, "abyssalzone", (11897, 6), (11898, 1)),
                 StoryKill(9313, "abyssalzone", "Necro Adipocere"),
-                StoryHunt(9314, "abyssalzone", F, Items(11899),
+                StoryHunt(9314, "abyssalzone", F, StoryItems(11899),
                     ("Necro Adipocere", "Necro Wax", 3), ("Foam Scavenger", "Scavenger Tentacle", 7)),
                 StoryHunt(9315, "abyssalzone", B, null, ("The Ashray", "The Ashray Vanquished", 1)))
-            && Chain("DEEPWATER",
-                StoryHunt(9329, "trenchobserve", F, Items(11975), ("Venerated Wraith", "Wraith I.D Card", 8)),
-                StoryHunt(9330, "trenchobserve", F, Items(11976), ("Seabase Turret", "Turret Screws", 8)),
+            && AORChain("DEEPWATER",
+                StoryHunt(9329, "trenchobserve", F, StoryItems(11975), ("Venerated Wraith", "Wraith I.D Card", 8)),
+                StoryHunt(9330, "trenchobserve", F, StoryItems(11976), ("Seabase Turret", "Turret Screws", 8)),
                 StoryMapItem(9331, "trenchobserve", 11977, 4),
                 StoryKill(9332, "trenchobserve", "Venerated Wraith"),
                 StoryHunt(9333, "trenchobserve", F, new[] { (11978, 4) }, ("Seabase Turret", "Turret Disarmed", 6)),
                 StoryMapItemSet(9334, "trenchobserve", (11979, 1), (11981, 1), (11980, 2)),
                 StoryKill(9335, "trenchobserve", "Sea Spirit"),
                 StoryKill(9336, "trenchobserve", "Necro Adipocere"),
-                StoryHunt(9337, "trenchobserve", F, Items(11982),
+                StoryHunt(9337, "trenchobserve", F, StoryItems(11982),
                     ("Necro Adipocere", "Waxen Limb", 3), ("Sea Spirit", "Spirit Stinger", 7)),
                 StoryHunt(9338, "trenchobserve", B, null, ("Lady Noelle", "Lady Noelle Defeated", 1)))
             && RunVoiceInTheSeaStep(core, "STEP3C_AOR_9348_VOICE_IN_THE_SEA", 9348, "Voice in the Sea Defeated", 1,
-                () => StoryDone(9348), isTemp: true, turnIn: true)
-            && Chain("TERMINA_MOPPING_UP", StoryMapItems(9351, "terminatemple", 12050, 12051))
+                () => AORStoryDone(9348), isTemp: true, turnIn: true)
+            && AORChain("TERMINA_MOPPING_UP", StoryMapItems(9351, "terminatemple", 12050, 12051));
+    }
 
+    private bool RunAORSkyeArc()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+        const ClassType B = ClassType.Boss;
+
+        return
             // ---- Age of Ruin: Skye / Glacera arc ----
-            && Chain("BALEMORALE",
+            AORChain("BALEMORALE",
                 StoryMapItem(9719, "balemorale", 12933),
                 StoryKill(9720, "balemorale", "Lightguard Paladin"),
                 StoryKill(9721, "balemorale", "Noble's Knight"),
                 StoryMapItems(9722, "balemorale", 13177, 13178),
-                StoryHunt(9723, "balemorale", F, Items(13179, 13180), ("Chaos Spider", "Spider Legs", 128)),
+                StoryHunt(9723, "balemorale", F, StoryItems(13179, 13180), ("Chaos Spider", "Spider Legs", 128)),
                 StoryCellHunt(9724, "balemorale", F, ("r13", "Left", "*", "Chaotic Shard", 50)),
                 StoryMapItemSet(9725, "balemorale", (13181, 5), (13182, 1)),
-                StoryHunt(9726, "balemorale", F, Items(13183),
+                StoryHunt(9726, "balemorale", F, StoryItems(13183),
                     ("Chaos Spider", "Chaotic Venom", 9), ("Chaos Crystal", "Violet Core", 9)),
                 StoryKill(9727, "balemorale", "Skye Warrior"),
                 StoryMapItemSet(9728, "balemorale", (13184, 7), (13185, 1)),
                 StoryHunt(9729, "balemorale", B, null, ("Queen Victoria", "Queen Victoria Defeated", 1)))
-            && Chain("CASTLEEBLANA",
+            && AORChain("CASTLEEBLANA",
                 StoryKill(9732, "castleeblana", "Skye Warrior"),
                 StoryMapItemSet(9733, "castleeblana", (13202, 5), (13203, 1)),
                 StoryKill(9734, "castleeblana", "Skye Executor"),
-                StoryHunt(9735, "castleeblana", F, Items(13204),
+                StoryHunt(9735, "castleeblana", F, StoryItems(13204),
                     ("Skye Warrior", "Warrior's Shockstone", 6), ("Skye Executor", "Executor's Shockstone", 9)),
                 StoryKill(9736, "castleeblana", "Bananach Raven"),
-                StoryHunt(9737, "castleeblana", F, Items(13205), ("Fear Gorta", "Gorta Rag", 10)),
-                StoryHunt(9738, "castleeblana", F, Items(13206),
+                StoryHunt(9737, "castleeblana", F, StoryItems(13205), ("Fear Gorta", "Gorta Rag", 10)),
+                StoryHunt(9738, "castleeblana", F, StoryItems(13206),
                     ("Fear Gorta", "Hunger Leaves", 9), ("Bananach Raven", "Electrified Feather", 9)),
                 StoryMapItems(9739, "castleeblana", 13207, 13208),
                 StoryKill(9740, "castleeblana", "Skye Warrior"),
                 StoryKill(9741, "castleeblana", "Warden Indradeep", B))
-            && Chain("LOUGHSHINE",
-                StoryHunt(9755, "loughshine", F, Items(13273), ("Skye Cailleach", "Cailleach's Shockstone", 5)),
+            && AORChain("LOUGHSHINE",
+                StoryHunt(9755, "loughshine", F, StoryItems(13273), ("Skye Cailleach", "Cailleach's Shockstone", 5)),
                 StoryKill(9756, "loughshine", "Scorched Elder Yew"),
                 StoryMapItemSet(9757, "loughshine", (13274, 5), (13275, 1)),
                 StoryHunt(9758, "loughshine", F, null,
                     ("Skye Cailleach", "Cailleach's Twine", 3), ("Scorched Elder Yew", "Yew Aril", 3)),
                 StoryMapItem(9759, "loughshine", 13276),
                 StoryKill(9760, "loughshine", "Skye Executor"),
-                StoryHunt(9761, "loughshine", F, Items(13277), ("Energy Elemental", "Electric Plasma", 12)),
+                StoryHunt(9761, "loughshine", F, StoryItems(13277), ("Energy Elemental", "Electric Plasma", 12)),
                 StoryMapItemSet(9762, "loughshine", (13278, 5), (13279, 1)),
-                StoryHunt(9763, "loughshine", F, Items(13280),
+                StoryHunt(9763, "loughshine", F, StoryItems(13280),
                     ("Skye Executor", "Executor's Initials", 8), ("Energy Elemental", "Energy Core", 8)),
                 StoryKill(9764, "loughshine", "Warden Iseul", B))
             // 9774 (slot value 3) before 9770 (value 4), as in the official.
-            && Chain("NAOISEGRAVE",
-                StoryHunt(9768, "naoisegrave", F, Items(13296), ("Bananach Raven", "Corvus Feather", 10)),
-                StoryHunt(9769, "naoisegrave", F, Items(13297), ("Energy Elemental", "Overdriven Electron", 10)),
+            && AORChain("NAOISEGRAVE",
+                StoryHunt(9768, "naoisegrave", F, StoryItems(13296), ("Bananach Raven", "Corvus Feather", 10)),
+                StoryHunt(9769, "naoisegrave", F, StoryItems(13297), ("Energy Elemental", "Overdriven Electron", 10)),
                 StoryMapItems(9774, "naoisegrave", 13298, 13299),
-                StoryHunt(9770, "naoisegrave", F, Items(13300),
+                StoryHunt(9770, "naoisegrave", F, StoryItems(13300),
                     ("Energy Elemental", "Frozen Lightning", 6), ("Bananach Raven", "Warm Raven Tear", 10)),
                 StoryKill(9771, "naoisegrave", "Ice Guardian"),
                 StoryKill(9772, "naoisegrave", "Bone Dragonling"),
-                HuntAny(9773, "naoisegrave", B, Items(13301), ("Warden Iseul ", "Iseul's Mask", 1)),
+                StoryHuntAny(9773, "naoisegrave", B, StoryItems(13301), ("Warden Iseul ", "Iseul's Mask", 1)),
                 StoryKill(9775, "naoisegrave", "Ice Guardian"),
                 StoryKill(9776, "naoisegrave", "Bone Dragonling"),
                 StoryKill(9777, "naoisegrave", "Volgritian", B))
-            && Chain("LIATARAHILL",
+            && AORChain("LIATARAHILL",
                 StoryKill(9805, "liatarahill", "Undead Garde"),
                 StoryKill(9806, "liatarahill", "Garde Wraith"),
-                HuntAny(9807, "liatarahill", F, null,
+                StoryHuntAny(9807, "liatarahill", F, null,
                     ("Undead Garde ", "Garde's Sprouts", 6), ("Garde Wraith", "Wraith's Breath", 12)),
                 StoryMapItems(9808, "liatarahill", 13364, 13365),
                 StoryKill(9809, "liatarahill", "King Duncan", B),
-                HuntAny(9810, "liatarahill", F, Items(13368),
+                StoryHuntAny(9810, "liatarahill", F, StoryItems(13368),
                     ("Undead Garde ", "Garde's Bones", 50), ("Garde Wraith", "Wraith's Soul", 3)),
-                StoryHunt(9811, "liatarahill", F, Items(13366), ("Ice Guardian", "Icy Fractal", 3)),
+                StoryHunt(9811, "liatarahill", F, StoryItems(13366), ("Ice Guardian", "Icy Fractal", 3)),
                 StoryKill(9812, "liatarahill", "Skye Cailleach"),
-                StoryHunt(9813, "liatarahill", F, Items(13367),
+                StoryHunt(9813, "liatarahill", F, StoryItems(13367),
                     ("Ice Guardian", "Frozen Blessing", 12), ("Skye Cailleach", "Cailleach's Mask", 9)),
                 StoryKill(9814, "liatarahill", "Warden Illaria", B))
-            && Chain("CASTLEGAHERIS",
-                HuntAny(9819, "castlegaheris", F, Items(13378), ("Energy Elemental ", "Electronic Gem", 18)),
+            && AORChain("CASTLEGAHERIS",
+                StoryHuntAny(9819, "castlegaheris", F, StoryItems(13378), ("Energy Elemental ", "Electronic Gem", 18)),
                 StoryKill(9820, "castlegaheris", "Ice Guardian"),
                 StoryMapItems(9821, "castlegaheris", 13379, 13380, 13381),
-                HuntAny(9822, "castlegaheris", F, null,
+                StoryHuntAny(9822, "castlegaheris", F, null,
                     ("Energy Elemental ", "Shock Enhancer", 9), ("Ice Guardian", "Frozen Eye", 9)),
                 StoryKill(9823, "castlegaheris", "Dark Cage"),
                 StoryKill(9824, "castlegaheris", "Glacial Crystal"),
@@ -16502,12 +16543,21 @@ public class ArmyFarmerJoeDoAll
                 StoryHunt(9827, "castlegaheris", F, null,
                     ("Glacial Crystal", "Glaceran Ice", 32), ("Elemental Hybrid", "Hybrid Remnants", 32)),
                 StoryKill(9828, "castlegaheris", "Thundersnow Storm", B))
-            && Chain("COLDTHUNDER", StoryMapItem(9832, "coldthunder", 13403))
-            && RunColdThunderStep(core, () => StoryDone(9833))
-            && Chain("TERMINA_TELL_TALE_HEART", StoryMapItems(9851, "terminatemple", 13541, 13542))
+            && AORChain("COLDTHUNDER", StoryMapItem(9832, "coldthunder", 13403))
+            && RunColdThunderStep(core, () => AORStoryDone(9833))
+            && AORChain("TERMINA_TELL_TALE_HEART", StoryMapItems(9851, "terminatemple", 13541, 13542));
+    }
 
+    private bool RunAORAlchemyArc()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+        const ClassType B = ClassType.Boss;
+
+        return
             // ---- Age of Ruin: the alchemy arc (Thelima City .. Forge Citrinitas) ----
-            && Chain("THELIMACITY",
+            AORChain("THELIMACITY",
                 StoryMapItems(10347, "thelimacity", 14770, 14771),
                 StoryQuestHunt(10348, "thelimacity", "Noelle Knight"),
                 StoryMapItems(10349, "thelimacity", 14772, 14773),
@@ -16526,26 +16576,26 @@ public class ArmyFarmerJoeDoAll
                 StoryHunt(10355, "thelimacity", S, null,
                     ("Maleno Elemental", "Black Flame", 3), ("Maleno Match", "Burnt Hair", 12)),
                 StoryQuestHunt(10356, "thelimacity", "Flame of Maleno", B))
-            && Chain("MOUNTMALENO",
-                StoryHunt(10359, "mountmaleno", F, Items(14805), ("Soul Raven", "Soul Song", 15)),
+            && AORChain("MOUNTMALENO",
+                StoryHunt(10359, "mountmaleno", F, StoryItems(14805), ("Soul Raven", "Soul Song", 15)),
                 StoryQuestHunt(10360, "mountmaleno", "Maleno Match"),
                 StoryMapItemSet(10361, "mountmaleno", (14806, 1), (14807, 5)),
                 StoryHunt(10362, "mountmaleno", F, null,
                     ("Soul Raven", "Soul Feather", 6), ("Maleno Match", "Burnt Letters", 9)),
                 StoryMapItems(10363, "mountmaleno", 14808, 14809),
-                StoryHunt(10364, "mountmaleno", F, Items(14810), ("Maleno Elemental", "Maleno Steel", 6)),
-                StoryHunt(10365, "mountmaleno", F, Items(14811), ("Draconian Bandit", "Putrefied Scale", 15)),
+                StoryHunt(10364, "mountmaleno", F, StoryItems(14810), ("Maleno Elemental", "Maleno Steel", 6)),
+                StoryHunt(10365, "mountmaleno", F, StoryItems(14811), ("Draconian Bandit", "Putrefied Scale", 15)),
                 StoryMapItem(10366, "mountmaleno", 14812),
                 StoryHunt(10367, "mountmaleno", S, null,
                     ("Draconian Bandit", "Fused Hoard Coins", 9), ("Maleno Elemental", "Black Lead", 3)),
                 StoryQuestHunt(10368, "mountmaleno", "Idalion", B))
-            && Chain("SANCTUARYAIWASS",
+            && AORChain("SANCTUARYAIWASS",
                 StoryKill(10375, "sanctuaryaiwass", "Dove"),
                 StoryKill(10376, "sanctuaryaiwass", "Albedo Elemental"),
                 StoryKill(10377, "sanctuaryaiwass", "Albedo Match"),
-                StoryHunt(10378, "sanctuaryaiwass", F, Items(14865, 14866), ("Leonal", "Leonal's Dream", 15)),
-                StoryHunt(10379, "sanctuaryaiwass", S, Items(14867), ("Crystal Prima", "Salt Sigil", 1)),
-                StoryHunt(10380, "sanctuaryaiwass", F, Items(14868), ("Albedo Elemental", "Albedo Materia", 1)),
+                StoryHunt(10378, "sanctuaryaiwass", F, StoryItems(14865, 14866), ("Leonal", "Leonal's Dream", 15)),
+                StoryHunt(10379, "sanctuaryaiwass", S, StoryItems(14867), ("Crystal Prima", "Salt Sigil", 1)),
+                StoryHunt(10380, "sanctuaryaiwass", F, StoryItems(14868), ("Albedo Elemental", "Albedo Materia", 1)),
                 StoryKill(10381, "sanctuaryaiwass", "Albedo Match"),
                 new(10382, "sanctuaryaiwass", "*", c =>
                 {
@@ -16556,10 +16606,10 @@ public class ArmyFarmerJoeDoAll
                 }, S),
                 StoryMapItemSet(10383, "sanctuaryaiwass", (14869, 8), (14870, 1)),
                 StoryKill(10384, "sanctuaryaiwass", "Anima Animus Aiwass", B))
-            && Chain("FORGEALBEDO",
+            && AORChain("FORGEALBEDO",
                 StoryQuestHunt(10413, "forgealbedo", "Albedo Elemental"),
                 StoryMapItems(10414, "forgealbedo", 14959, 14960, 14961),
-                StoryHunt(10415, "forgealbedo", F, Items(14962), ("Defensive Turret", "Turret Logic Module", 18)),
+                StoryHunt(10415, "forgealbedo", F, StoryItems(14962), ("Defensive Turret", "Turret Logic Module", 18)),
                 StoryHunt(10416, "forgealbedo", F, new[] { (14963, 4) }, ("Runehawk Husk", "Runehawk Student ID", 12)),
                 StoryHunt(10417, "forgealbedo", F, new[] { (14964, 4) }, ("Collapsed Husk", "Husk's Stained ID", 3)),
                 StoryQuestHunt(10418, "forgealbedo", "Albedo Match"),
@@ -16568,7 +16618,7 @@ public class ArmyFarmerJoeDoAll
                 StoryHunt(10421, "forgealbedo", F, null,
                     ("Defensive Turret", "Active Fuel Cell", 6), ("Defense Droid", "Rapid Cooling Fluid", 9)),
                 StoryQuestHunt(10422, "forgealbedo", "Flame of Albedo", B))
-            && Chain("FORTLUMA",
+            && AORChain("FORTLUMA",
                 StoryQuestHunt(10609, "fortluma", "Citrinitas Elemental", S, (15542, 1)),
                 StoryQuestHunt(10610, "fortluma", "Luma Lifeform", F, (15543, 1)),
                 StoryMapItems(10611, "fortluma", 15544, 15545),
@@ -16613,7 +16663,7 @@ public class ArmyFarmerJoeDoAll
                     Bot.Sleep(2500);
                     c.JumpWait();
                 }, B))
-            && Chain("WARWICKFOREST",
+            && AORChain("WARWICKFOREST",
                 StoryQuestHunt(10678, "warwickforest", "Black Phoenix", S, (15656, 1)),
                 StoryQuestHunt(10679, "warwickforest", "Rubedo Elemental", S, (15657, 1)),
                 StoryQuestHunt(10680, "warwickforest", "Charred Remnant", S),
@@ -16624,10 +16674,10 @@ public class ArmyFarmerJoeDoAll
                 StoryMapItem(10685, "warwickforest", 15662, 5),
                 StoryQuestHunt(10686, "warwickforest", "Idea of a Champion", B),
                 StoryQuestHunt(10687, "warwickforest", "Flame of Rubedo", B))
-            && Chain("MAGNUMOPUS", StoryMapItem(10703, "magnumopus", 15703))
-            && RunFlameOfTheBeyondStep(core, () => StoryDone(10704))
-            && Chain("RUBEDOPEAK", StoryKill(10714, "rubedopeak", "Rubedo Match"))
-            && Chain("FORGECITRINITAS",
+            && AORChain("MAGNUMOPUS", StoryMapItem(10703, "magnumopus", 15703))
+            && RunFlameOfTheBeyondStep(core, () => AORStoryDone(10704))
+            && AORChain("RUBEDOPEAK", StoryKill(10714, "rubedopeak", "Rubedo Match"))
+            && AORChain("FORGECITRINITAS",
                 StoryQuestHunt(10725, "forgecitrinitas", "Citrinitas Elemental"),
                 StoryMapItems(10726, "forgecitrinitas", 15820, 15821),
                 StoryQuestHunt(10727, "forgecitrinitas", "Defensive Turret"),
@@ -16638,23 +16688,6 @@ public class ArmyFarmerJoeDoAll
                 StoryQuestHunt(10732, "forgecitrinitas", "Luma Lifeform"),
                 StoryMapItems(10733, "forgecitrinitas", 15823, 15824, 15825),
                 StoryQuestHunt(10734, "forgecitrinitas", "Clematis", B));
-
-        // Map item first, then a KillMonster in a fixed cell (WarWick Forest 10682/10684).
-        CoordinatedStoryStep StoryCellMapHunt(
-            int questId,
-            string map,
-            int mapItemId,
-            string cell,
-            string item,
-            int quant
-        ) =>
-            new(questId, map, "*", c =>
-            {
-                c.EnsureAccept(questId);
-                c.GetMapItem(mapItemId, 1, map);
-                c.KillMonster(map, cell, "Left", "*", item, quant);
-                c.EnsureComplete(questId);
-            }, S);
     }
 
     // Cold Thunder (/coldthunder r3), CoreAOR.ColdThunderBoss: a Shriekward Potion once, then "Bananach's Last Will"
@@ -18919,122 +18952,491 @@ public class ArmyFarmerJoeDoAll
 
     private bool RunStep4AArcanaInvoker()
     {
-        CoreBots core = CoreBots.Instance;
-        const string ai = "Arcana Invoker";
-        bool HasAI() => core.CheckInventory(ai, 1, toInv: false);
-        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
-        bool QDone(int questId) => core.isCompletedBefore(questId, log: false);
-        bool NeedCard(int card) => !HasAI() && !QDone(ArcanaCardQuest(card)) && !Has(ArcanaCards[card]);
-        bool NeedAny() => !HasAI() && !QDone(9697);
+        if (Army.AllPlayersSatisfy("STEP4A_AI_ALL_HAVE", HasArcanaInvoker))
+            return RankUpClassTogether("STEP4A_AI_RANK_10", AIClass);
 
-        if (Army.AllPlayersSatisfy("STEP4A_AI_ALL_HAVE", HasAI))
-            return RankUpClassTogether("STEP4A_AI_RANK_10", ai);
-
-        bool Solo(string step, Func<bool> done, Action work, ClassType loadout = ClassType.Solo) =>
-            RunSoloOkStep($"STEP4A_AI_{step}", done, () =>
-            {
-                PrepareCombatLoadoutForArmy(loadout);
-                work();
-            });
-        // Stories: official method once per run (their own done checks make a rerun cheap).
+        // Stories already run in this pass (see AIStoryStep).
         HashSet<string> storiesRun = new();
-        bool StoryStep(string step, int lastQuest, Func<bool> needed, Action story) =>
-            Solo(step, () => !needed() || (lastQuest > 0 && QDone(lastQuest)) || storiesRun.Contains(step), () =>
-            {
-                storiesRun.Add(step);
-                story();
-            }, ClassType.Farm);
-        // One ingredient of one card: farmed in the shared room until this account has the quantity.
-        bool Ing(int card, string key, string item, int quant, ClassType role, string? map, Action farm) =>
-            RunGroupFarmStep($"STEP4A_AI_C{card}_{key}", role, () => !NeedCard(card) || Has(item, quant), () =>
-            {
-                core.AddDrop(item);
-                UnbankIfOwned(item);
-                farm();
-            }, map);
-        bool Drop(int card, string key, string map, string monster, string item, int quant,
-            ClassType role = ClassType.Boss, string? cell = null, string? pad = null,
-            Action? before = null) =>
-            Ing(card, key, item, quant, role, map, () =>
-            {
-                before?.Invoke();
-                if (cell != null && pad != null)
-                    core.KillMonster(map, cell, pad, monster, item, quant, isTemp: false);
-                else
-                    core.HuntMonster(map, monster, item, quant, isTemp: false);
-            });
-        bool DropById(int card, string key, string map, int monsterMapId, string item, int quant) =>
-            Ing(
-                card,
-                key,
-                item,
-                quant,
-                ClassType.Boss,
-                map,
-                () => core.HuntMonsterMapID(map, monsterMapId, item, quant, isTemp: false)
-            );
-        bool Merge(int card, string key, string item, Action buy) =>
-            Solo($"C{card}_{key}", () => !NeedCard(card) || Has(item), () =>
-            {
-                UnbankIfOwned(item);
-                buy();
-            });
-        // Merge whose materials drop in a 1-player map: every account fights alone, so none wears its room-seat
-        // support class, and finished accounts wait instead of trying to join.
-        bool SoloMapMerge(int card, string key, string item, Action buy, bool damageFirst = false) =>
-            RunSubgroupCooperativeObjective(1, $"STEP4A_AI_C{card}_{key}", () => !NeedCard(card) || Has(item), () =>
-            {
-                if (!NeedCard(card) || Has(item))
-                    return;
-                PrepareCombatLoadoutForArmy(ClassType.Solo, singlePlayerMap: true, damageFirst: damageFirst);
-                UnbankIfOwned(item);
-                buy();
-            },
-            (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
-            maxWorkAttempts: 3);
-        bool QuestLoop(int card, string key, string item, int quant, int questId, string? map, Action round) =>
-            Ing(card, key, item, quant, ClassType.Farm, map, () =>
-            {
-                core.RegisterQuests(questId);
-                try
-                {
-                    while (!Bot.ShouldExit && !core.CheckInventory(item, quant))
-                    {
-                        round();
-                        Bot.Wait.ForPickup(item);
-                    }
-                }
-                finally
-                {
-                    core.CancelRegisteredQuests();
-                }
-            });
-        bool Potion(int card, string key, string potion, int quant) =>
-            Solo($"C{card}_{key}", () => !NeedCard(card) || Has(potion, quant),
-                () => AIPotionBuyer.INeedYourStrongestPotions(new[] { potion }, new[] { true }, quant, true, true),
-                ClassType.Farm);
+        if (
+            !RunAIStoriesAndFool(storiesRun)
+            || !RunAICards1To5(storiesRun)
+            || !RunAICards6To11()
+            || !RunAICards12To16(storiesRun)
+            || !RunAICards17To21()
+        )
+            return false;
 
+        return RunAICardMergesAndClass();
+    }
+
+    private const string AIClass = "Arcana Invoker";
+    private const string AIEmpress = "ShadowFlame Empress";
+
+    private bool HasArcanaInvoker() => CoreBots.Instance.CheckInventory(AIClass, 1, toInv: false);
+
+    private bool AIHas(string item, int quant = 1) => CoreBots.Instance.CheckInventory(item, quant, toInv: false);
+
+    private bool AIQDone(int questId) => CoreBots.Instance.isCompletedBefore(questId, log: false);
+
+    private bool AINeedCard(int card) => !HasArcanaInvoker() && !AIQDone(ArcanaCardQuest(card)) && !AIHas(ArcanaCards[card]);
+
+    private bool AINeedAny() => !HasArcanaInvoker() && !AIQDone(9697);
+
+    private bool AISolo(string step, Func<bool> done, Action work, ClassType loadout = ClassType.Solo) =>
+        RunSoloOkStep($"STEP4A_AI_{step}", done, () =>
+        {
+            PrepareCombatLoadoutForArmy(loadout);
+            work();
+        });
+
+    // Stories: official method once per run (their own done checks make a rerun cheap).
+    private bool AIStoryStep(HashSet<string> storiesRun, string step, int lastQuest, Func<bool> needed, Action story) =>
+        AISolo(step, () => !needed() || (lastQuest > 0 && AIQDone(lastQuest)) || storiesRun.Contains(step), () =>
+        {
+            storiesRun.Add(step);
+            story();
+        }, ClassType.Farm);
+
+    // One ingredient of one card: farmed in the shared room until this account has the quantity.
+    private bool AIIng(int card, string key, string item, int quant, ClassType role, string? map, Action farm) =>
+        RunGroupFarmStep($"STEP4A_AI_C{card}_{key}", role, () => !AINeedCard(card) || AIHas(item, quant), () =>
+        {
+            CoreBots.Instance.AddDrop(item);
+            UnbankIfOwned(item);
+            farm();
+        }, map);
+
+    private bool AIDrop(int card, string key, string map, string monster, string item, int quant,
+        ClassType role = ClassType.Boss, string? cell = null, string? pad = null,
+        Action? before = null) =>
+        AIIng(card, key, item, quant, role, map, () =>
+        {
+            before?.Invoke();
+            if (cell != null && pad != null)
+                CoreBots.Instance.KillMonster(map, cell, pad, monster, item, quant, isTemp: false);
+            else
+                CoreBots.Instance.HuntMonster(map, monster, item, quant, isTemp: false);
+        });
+
+    private bool AIDropById(int card, string key, string map, int monsterMapId, string item, int quant) =>
+        AIIng(
+            card,
+            key,
+            item,
+            quant,
+            ClassType.Boss,
+            map,
+            () => CoreBots.Instance.HuntMonsterMapID(map, monsterMapId, item, quant, isTemp: false)
+        );
+
+    private bool AIMerge(int card, string key, string item, Action buy) =>
+        AISolo($"C{card}_{key}", () => !AINeedCard(card) || AIHas(item), () =>
+        {
+            UnbankIfOwned(item);
+            buy();
+        });
+
+    // Merge whose materials drop in a 1-player map: every account fights alone, so none wears its room-seat
+    // support class, and finished accounts wait instead of trying to join.
+    private bool AISoloMapMerge(int card, string key, string item, Action buy, bool damageFirst = false) =>
+        RunSubgroupCooperativeObjective(1, $"STEP4A_AI_C{card}_{key}", () => !AINeedCard(card) || AIHas(item), () =>
+        {
+            if (!AINeedCard(card) || AIHas(item))
+                return;
+            PrepareCombatLoadoutForArmy(ClassType.Solo, singlePlayerMap: true, damageFirst: damageFirst);
+            UnbankIfOwned(item);
+            buy();
+        },
+        (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
+        maxWorkAttempts: 3);
+
+    private bool AIQuestLoop(int card, string key, string item, int quant, int questId, string? map, Action round) =>
+        AIIng(card, key, item, quant, ClassType.Farm, map, () =>
+        {
+            CoreBots.Instance.RegisterQuests(questId);
+            try
+            {
+                while (!Bot.ShouldExit && !CoreBots.Instance.CheckInventory(item, quant))
+                {
+                    round();
+                    Bot.Wait.ForPickup(item);
+                }
+            }
+            finally
+            {
+                CoreBots.Instance.CancelRegisteredQuests();
+            }
+        });
+
+    private bool AIPotion(int card, string key, string potion, int quant) =>
+        AISolo($"C{card}_{key}", () => !AINeedCard(card) || AIHas(potion, quant),
+            () => AIPotionBuyer.INeedYourStrongestPotions(new[] { potion }, new[] { true }, quant, true, true),
+            ClassType.Farm);
+
+    private bool RunAIStoriesAndFool(HashSet<string> storiesRun)
+    {
+        CoreBots core = CoreBots.Instance;
         const ClassType F = ClassType.Farm;
 
-        // ShadowFlame Empress: BrightForestMerge runs SoC.CompleteCoreSoC (whole Shadows of Chaos saga) and the
-        // 7768 scrap farm inside one solo merge, so the accounts drifted apart and fought its bosses alone
-        // (P2 24 min at Gravelyn the Good, P3/P4/P5 at the ShadowFlame Dragon, 2026-12-23). Split: the story
-        // between bosses runs the official calls with helpers; the 4 wiki bosses (Heart of Chaos Lv100 201k,
-        // Writhing Chaos 275k, Gravelyn the Good 270k, ShadowFlame Dragon 436k no stun) are synced Boss fights;
-        // the scraps are a group farm. Recipe (wiki): Empress = 100 Scrap + Shadowed Empress + 8 Gold Voucher 25k;
-        // Shadowed Empress = 100 Scrap + 8 Gold Voucher 25k. 7768 gives 7 Scrap per turn-in.
-        const string empress = "ShadowFlame Empress";
+        // ---- Prerequisite stories (official methods, helpers follow) ----
+        if (!AIStoryStep(storiesRun, "STORY_DARKON_THE_WORLD", 8733, AINeedAny, () => AIAstravia.TheWorld())
+            || !AIStoryStep(storiesRun, "STORY_SHADOW_OF_DOOM", 0, AINeedAny, () => AIShadowofDoom.DoAll())
+            || !AIStoryStep(storiesRun, "STORY_FABLE_FOREST", 3313, AINeedAny, () => AIFableForest.StoryLine())
+            || !AIStoryStep(storiesRun, "STORY_SUNLIGHT_ZONE", 0, AINeedAny, () => AOR.SunlightZone())
+            || !AIStoryStep(storiesRun, "STORY_SEPULCHURE_SAGA", 0, AINeedAny, () => AISepulchureSaga.CompleteSS()))
+            return false;
+
+        // ---- 0: dropped in /oaklore during 9693 ----
+        if (!AIIng(0, "FOOL", ArcanaCards[0], 1, F, "oaklore", () =>
+                {
+                    core.EnsureAccept(9693);
+                    core.KillMonster("oaklore", "r1", "Spawn", "Undead Infantry", ArcanaCards[0], 1, isTemp: false);
+                }))
+            return false;
+
+        return true;
+    }
+
+    private bool RunAICards1To5(HashSet<string> storiesRun)
+    {
+        CoreBots core = CoreBots.Instance;
+
+        return
+            // 1 - The Magician's Desire
+            AIIng(1, "STAFF_OF_INVERSION", "Staff of Inversion", 1, ClassType.Boss, "escherion",
+                () => core.KillEscherion("Staff of Inversion", isTemp: false))
+            && AIMerge(
+                1,
+                "BATTLEMAGE_ARMOR",
+                "BattleMage Armor",
+                () => Adv.BuyItem("castleroof", 749, "BattleMage Armor", 1, shopItemID: 12773)
+            )
+            && AIDrop(
+                1,
+                "NIGHTLOCKE_STAFF",
+                "aqw3d",
+                "Nightlocke Staff",
+                "Nightlocke War Staff",
+                1,
+                cell: "r13",
+                pad: "Left"
+            )
+            && AIDrop(
+                1,
+                "CALAMITOUS_WARLIC",
+                "ruinedcrown",
+                "Calamitous Warlic",
+                "Calamitous Warlic's Tome",
+                1,
+                cell: "r10",
+                pad: "Left"
+            )
+            // 2 - The High Priestess' Intuition
+            && AIDrop(
+                2,
+                "DISHPAN_CLERIC",
+                "cleric",
+                "Chaos Dragon",
+                "Dishpan Cleric Costume",
+                1,
+                cell: "Frame3",
+                pad: "Left"
+            )
+            && AIMerge(2, "CHAOTIC_HEALER", "Chaotic Healer", () => Adv.BuyItem("newfinale", 891, "Chaotic Healer"))
+            && AIMerge(
+                2,
+                "BATTLE_CLERIC",
+                "Battle Cleric of the Dragon",
+                () => TTMerge.BuyAllMerge("Battle Cleric of the Dragon")
+            )
+            && AIDrop(2, "AMIA", "fotia", "Amia the Cult Leader", "Amia's Cult Secret", 2, cell: "r6", pad: "Left")
+            // 3 - The Empress' Initiative
+            && AIMerge(
+                3,
+                "QUEENS_SAGE_SCYTHE",
+                "Queen's Sage Scythe",
+                () => AIGooseMerge.BuyAllMerge("Queen's Sage Scythe")
+            )
+            && RunAIShadowFlameEmpress(storiesRun)
+            && AIMerge(3, "SHADOWFLAME_EMPRESS", AIEmpress, () => AIBrightForestMerge.BuyAllMerge(AIEmpress))
+            && AIDrop(3, "QUEEN_OF_MONSTERS", "transformation", "Queen of Monsters", "Fragment of the Queen", 10,
+                before: () => Bot.Quests.UpdateQuest(8094))
+            && AIDropById(3, "EMPRESS_FINGER", "firstobservatory", 13, "Empress' Finger's Ring", 3)
+            // 4 - The Emperor's Authority
+            && AIDrop(4, "LAKEN", "evilwarnul", "Laken", "King Klunk's Crown", 1)
+            // Na'al: /infernalarena is a 1-player map, so story and buy stay per account, with InfernalArenaLW's
+            // fights.
+            && AISoloMapMerge(4, "CROWNED_SKULL", "Crowned Skull of Na'al", () =>
+                {
+                    if (RunInfernalArenaStoryLW())
+                        Adv.BuyItem("infernalarena", 2336, "Crowned Skull of Na'al");
+                })
+            && AIMerge(4, "ZEALOUS_CROWN", "Zealous Crown", () => AIDoomLegacyMerge.BuyAllMerge("Zealous Crown"))
+            && AIDrop(4, "LICH_EMPEROR", "warundead", "Lich Emperor", "Lich Emperor's Catalyst", 4)
+            // 5 - The Hierophant's Servitude
+            && AIDrop(5, "XAVIER_LIONFANG", "poisonforest", "Xavier Lionfang", "Divine Elixir", 55)
+            // 100 Lumin Badge from Queen of Hope in /celestialarenad (1-player): a long farm, so damage goes first.
+            && AISoloMapMerge(
+                5,
+                "BLESSED_ABEZETH",
+                "Blessed Abezeth",
+                () => AICelestialChallengerMerge.BuyAllMerge("Blessed Abezeth"),
+                damageFirst: true
+            )
+            && AIMerge(
+                5,
+                "INQUISITOR_OF_LIGHT",
+                "Inquisitor of the Light",
+                () => AISpoilsofLightMerge.BuyAllMerge("Inquisitor of the Light")
+            )
+            && AIDrop(5, "CHAOSWEAVER_CLERIC", "chaosweb", "ChaosWeaver Cleric", "Chaos Weaver Cleric's Doctrine", 5);
+    }
+
+    private bool RunAICards6To11()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+
+        return
+            // 6 - The Lovers' Embrace
+            AIDrop(6, "PLATINUM_MECH_DRAGON", "battlewedding", "Platinum Mech Dragon", "Love Token", 666, F)
+            && AIDrop(6, "VOREFAX", "portalmazec", "Vorefax ", "Time Heart", 166)
+            && AIDrop(6, "VALSARIAN", "pride", "Valsarian", "Storm Heart", 6)
+            && AIDrop(6, "MERCUTIO", "mercutio", "Mercutio", "Mercutio's Heart", 66)
+            // 7 - The Chariot's Triumph
+            && AIIng(7, "RACING_TROPHY", "Racing Trophy", 300, F, null, () =>
+                {
+                    while (!Bot.ShouldExit && !core.CheckInventory("Racing Trophy", 300))
+                    {
+                        core.ChainComplete(746);
+                        Bot.Wait.ForPickup("Racing Trophy");
+                    }
+                })
+            && AIMerge(7, "SPHINX_SENTINEL", "Sphinx Sentinel", () => AICrocriverMerge.BuyAllMerge("Sphinx Sentinel"))
+            && AIDrop(7, "LUCID_NIGHTMARE", "deadmoor", "Lucid Nightmare", "Dread Deadmoor BattleAxe", 1)
+            && AIDrop(7, "SMU_BRUTALCORN", "ultrabrutalcorn", "SMU BrutalCorn", "SMU Brutalcorn's Horn", 77)
+            // 8 - Justice's Righteousness
+            && AIIng(8, "OUROBOROS_SCALE", "Ouroboros Scale", 88, ClassType.Boss, "camlan", () => FarmOuroborosScale(88))
+            && AIDrop(8, "IMBALANCED_MAGE", "lightoviacave", "Imbalanced Mage", "Libran Scales", 1, F)
+            && AIDrop(8, "SEPULCHUROTH", "shadowstrike", "Sepulchuroth", "Akriloth's Scale", 888)
+            && AIDrop(
+                8,
+                "ARCHFIEND_DRAGONKNIGHT",
+                "underlair",
+                "ArchFiend DragonKnight",
+                "ArchFiend DragonKnight's Scale",
+                8
+            )
+            // 9 - The Hermit's Solitude
+            && AIDrop(9, "FA", "garden", "Fa", "Fa's Gamer Fuel", 99)
+            && AIDrop(9, "MAJOR_MUSHROOM", "mverse", "Major Mushroom", "ARTX 3090 Controller", 1)
+            && AIDrop(9, "SOULSEEKER", "marsh2", "Soulseeker", "Soulseeker's Grim Hood", 1, F)
+            && AIDrop(9, "NOTHING", "pocketdimension", "Nothing", "Nothing's Solus", 999, F)
+            // 10 - Wheel of Fortune's Destiny
+            && AIDrop(10, "LUCKY", "pilgrimage", "Lucky", "Lucky Pet", 1)
+            && AIQuestLoop(10, "SECOND_CHANCE_COIN", "Second Chance Coin", 10, 7781, "yokaigrave", () =>
+                {
+                    Adv.BuyItem("onsen", 1926, "Gachapon Coin", Log: false);
+                    core.HuntMonster("yokaigrave", "Skello Kitty", "Skello Kitty Bone", log: false);
+                })
+            && AIDrop(10, "TREASURE_CHEST", "finalbattle", "*", "Treasure Chest", 250, F, "r2", "Left")
+            && AIDrop(10, "ULTRA_LOBTHULHU", "ultralob", "Ultra Lobthulhu", "Ultra Lobthulu's Fortune", 100)
+            // 11 - Strength's Fortitude
+            && AIMerge(
+                11,
+                "MARTIAL_ARTIST_GI",
+                "Enchanted Martial Artist's Gi",
+                () => AISuperSlayinMerge.BuyAllMerge("Enchanted Martial Artist's Gi")
+            )
+            && AIMerge(
+                11,
+                "STRONG_AXE_OF_GOLMOTH",
+                "Strong Axe of Golmoth",
+                () => AIDreampalaceMerge.BuyAllMerge("Strong Axe of Golmoth")
+            )
+            && AIPotion(11, "FORTITUDE_TONIC", "Fortitude Tonic", 11)
+            && AIDrop(11, "STRONG_DRAG", "dracocon", "Strong Drag", "Strong Drag's Intact Wing", 11);
+    }
+
+    private bool RunAICards12To16(HashSet<string> storiesRun)
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+
+        return
+            // 12 - The Hanged Man's Discernment
+            AIDrop(
+                12,
+                "HIGH_LEGION_INQUISITOR",
+                "archportal",
+                "High Legion Inquisitor",
+                "Chained Rune Bonebreakers",
+                1
+            )
+            && AIDropById(12, "NOBLE_SACRIFICE", "necrodungeon", 48, "Noble Sacrifice", 1)
+            && AIDrop(12, "ZEUSTER", "battlefowl", "Zeuster Projection", "The Answer", 1)
+            && AIDrop(12, "ASTERO", "fortressdelve", "Astero", "Astero's Insight", 12)
+            // 13 - Death's Mortality
+            && AIDrop(13, "DEATH", "shadowattack", "Death", "Death's Oversight", 10, cell: "Boss", pad: "Left")
+            && AIDrop(13, "DEATH_PIT_MEDAL", "deathpit", "Training Dummy", "Death Pit Arena Medal", 250, F)
+            && AIMerge(
+                13,
+                "ENCHANTED_DEATHKNIGHT",
+                "Enchanted DeathKnight",
+                () => AIBonecastleMerge.BuyAllMerge("Enchanted DeathKnight")
+            )
+            && AIDrop(13, "SUPER_DEATH", "superdeath", "Super Death", "Super Death's Scythe Fragment", 13)
+            // 14 - Temperance's Frugality
+            && AIMerge(
+                14,
+                "CELESTIAL_WINGS",
+                "Celestial Wings of Guiding",
+                () => AICelestialRealmMerge.BuyAllMerge("Celestial Wings of Guiding")
+            )
+            && AIQuestLoop(14, "BLESSED_COFFEE_CUP", "Blessed Coffee Cup", 1, 5405, "sandsea",
+                () => core.HuntMonster("sandsea", "Oasis Monkey", "Pally Luwak Beans", log: false))
+            && AIDrop(14, "JON_SNOW", "snowmore", "Jon S'NOOOOOOO", "Northern Crown", 10)
+            && AIDrop(14, "AZKORATH", "infernalspire", "Azkorath", "Azkorath's Wing", 14)
+            // 15 - Devilish Temptation
+            && AIDrop(15, "DAGE_THE_LICH", "fiendpast", "Dage the Lich", "Fiendish Outlaw", 1)
+            && AIStoryStep(storiesRun, "STORY_VOID_REFUGE", 9531, () => AINeedCard(15), () => AIVoidRefuge.Storyline())
+            && AIQuestLoop(15, "FIENDISH_REMAINS", "Fiendish Remains", 50, 9532, "voidrefuge", () =>
+                {
+                    core.HuntMonster("voidrefuge", "Paladin Ascendant", "Sussurating Helm", 3, log: false);
+                    core.HuntMonster("voidrefuge", "Nation Outrider", "Scarred Coin", 8, log: false);
+                    core.HuntMonster("voidrefuge", "Carnage", "Carnage's Ichor", log: false);
+                })
+            && AIDrop(15, "BLACKRAWK", "ashfallcamp", "Blackrawk", "Glass Horns", 1)
+            && AIDrop(15, "FIEND_CHAMPION", "originul", "Fiend Champion", "Fiend Champion's Spike", 15)
+            // 16 - The Tower's Upheaval
+            && AIQuestLoop(16, "EARTH_STONE", "Earth Stone", 500, 3317, "fableforest", () =>
+                {
+                    core.HuntMonster("fableforest", "Earth Elemental", "Earth Aura", 5, log: false);
+                    core.HuntMonster("fableforest", "Undead Satyr", "Satyr Hoof", 5, log: false);
+                })
+            && AISolo(
+                "C16_DRAGON_RUNESTONE",
+                () => !AINeedCard(16) || AIHas("Dragon Runestone", 20),
+                () => Farm.DragonRunestone(20),
+                F
+            )
+            && AIMerge(
+                16,
+                "ARCANGROVE_TOWER_HOUSE",
+                "Arcangrove Tower House",
+                () => AIThreeLittleWolvesMerge.BuyAllMerge("Arcangrove Tower House")
+            )
+            && AIDrop(16, "NEVANNA", "gaiazor", "Nevanna", "Nevanna's Revelation", 16);
+    }
+
+    private bool RunAICards17To21()
+    {
+        const ClassType F = ClassType.Farm;
+
+        return
+            // 17 - The Star's Hope
+            AIDrop(17, "STAR_SPRITES", "starsinc", "Star Sprites", "Star Scrap", 500, F)
+            && AIDrop(17, "TRAINING_PARTNER", "herolobby", "Training Partner", "Rising Star Token", 116)
+            && AIDrop(17, "ETERNAL_DRAGON", "deadlines", "Eternal Dragon", "Dark Stars", 1)
+            && AIDrop(17, "STAR_SAPPHIRE", "skytower", "Star Sapphire", "Star Sapphire Fragment", 17)
+            // 18 - The Moon's Illusion
+            && AIDrop(18, "MOON_ROCK", "lunacove", "*", "Moon Rock Fragments", 300, F, "r2", "Right")
+            && AIDrop(18, "MARCHOSIAS", "marchosiasfight", "Marchosias", "Blood Moon Warrior", 1)
+            && AIMerge(
+                18,
+                "CELESTIAL_KHOPESH",
+                "Celestial Khopesh",
+                () => AIMoonlightKhopeshMerge.BuyAllMerge("Celestial Khopesh")
+            )
+            && AIDrop(
+                18,
+                "THE_MOON",
+                "astravia",
+                "The Moon",
+                "The Moon's Reflection",
+                18,
+                before: () => Bot.Quests.UpdateQuest(8000)
+            )
+            // 19 - The Sun's Optimism
+            && AIDrop(19, "TITANIC_PALADIN", "titanattack", "Titanic Paladin", "Golden Sun Seal", 190)
+            && AIIng(19, "SUN_ZONE_CHIT", "Sun Zone Chit", 190, F, "sunlightzone", () => FarmSunZoneChits(190))
+            && AIMerge(
+                19,
+                "ARMOR_OF_THE_SUN",
+                "Armor of the Sun",
+                () => AIThirdspellMerge.BuyAllMerge("Armor of the Sun")
+            )
+            && AIDrop(
+                19,
+                "THE_SUN",
+                "astraviacastle",
+                "The Sun",
+                "The Sun's Enlightenment",
+                19,
+                before: () => Bot.Quests.UpdateQuest(8256)
+            )
+            // 20 - Judgement's Absolution
+            && AIDrop(20, "TRUMPETER", "astraviajudge", "Trumpeter", "Trumpet", 1)
+            && AIPotion(20, "JUDGMENT_TONIC", "Judgment Tonic", 20)
+            && AIMerge(
+                20,
+                "LANCE_OF_DOOM_REBORN",
+                "Enchanted Lance of Doom Reborn",
+                () => AIShadowMerge.BuyAllMerge("Enchanted Lance of Doom Reborn")
+            )
+            && AIDrop(20, "MINOS", "judgement", "Minos", "Minos' Sentence", 20)
+            // 21 - The World's Voyage: 22 of each Darkon currency
+            && AIIng(21, "DARKONS_RECEIPT", "Darkon's Receipt", 22, F, null, () => Darkon.FarmReceipt(22))
+            && AIIng(21, "TEETH", "Teeth", 22, F, null, () => Darkon.Teeth(22))
+            && AIIng(21, "LAS_GRATITUDE", "La's Gratitude", 22, F, null, () => Darkon.LasGratitude(22))
+            && AIIng(21, "ASTRAVIAN_MEDAL", "Astravian Medal", 22, F, null, () => Darkon.AstravianMedal(22))
+            && AIIng(21, "A_MELODY", "A Melody", 22, F, null, () => Darkon.AMelody(22))
+            && AIIng(
+                21,
+                "BANDITS_CORRESPONDENCE",
+                "Bandit's Correspondence",
+                22,
+                F,
+                null,
+                () => Darkon.BanditsCorrespondence(22)
+            )
+            && AIIng(21, "SUKIS_PRESTIGE", "Suki's Prestige", 22, F, null, () => Darkon.SukisPrestiege(22))
+            && AIIng(21, "ANCIENT_REMNANT", "Ancient Remnant", 22, F, null, () => Darkon.AncientRemnant(22))
+            && AIIng(21, "MOURNING_FLOWER", "Mourning Flower", 22, F, null, () => Darkon.WheelofFortune(22, 0))
+            && AIIng(
+                21,
+                "UNFINISHED_MUSICAL_SCORE",
+                "Unfinished Musical Score",
+                22,
+                F,
+                null,
+                () => Darkon.UnfinishedMusicalScore(22)
+            );
+    }
+
+    // ShadowFlame Empress: BrightForestMerge runs SoC.CompleteCoreSoC (whole Shadows of Chaos saga) and the
+    // 7768 scrap farm inside one solo merge, so the accounts drifted apart and fought its bosses alone
+    // (P2 24 min at Gravelyn the Good, P3/P4/P5 at the ShadowFlame Dragon, 2026-12-23). Split: the story
+    // between bosses runs the official calls with helpers; the 4 wiki bosses (Heart of Chaos Lv100 201k,
+    // Writhing Chaos 275k, Gravelyn the Good 270k, ShadowFlame Dragon 436k no stun) are synced Boss fights;
+    // the scraps are a group farm. Recipe (wiki): Empress = 100 Scrap + Shadowed Empress + 8 Gold Voucher 25k;
+    // Shadowed Empress = 100 Scrap + 8 Gold Voucher 25k. 7768 gives 7 Scrap per turn-in.
+    private bool RunAIShadowFlameEmpress(HashSet<string> storiesRun)
+    {
+        CoreBots core = CoreBots.Instance;
+
         const string scrap = "ShadowFlame Armor Scrap";
-        bool NeedEmpress() => NeedCard(3) && !Has(empress);
-        int ScrapNeed() => Has("Shadowed Empress") ? 100 : 200;
+        bool NeedEmpress() => AINeedCard(3) && !AIHas(AIEmpress);
+        int ScrapNeed() => AIHas("Shadowed Empress") ? 100 : 200;
         bool SoCBoss(int questId, string map, string monster, Action kill) =>
             RunCoordinatedStoryChain(
                 $"STEP4A_AI_C3_SOC_{questId}",
                 new[] { new CoordinatedStoryStep(questId, map, monster, kill, ClassType.Boss) },
                 NeedEmpress
             );
-        bool ShadowFlameEmpressSteps() =>
-            StoryStep("C3_SOC_STORY_LAGUNABEACH", 7698, NeedEmpress, () =>
+
+        return
+            AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNABEACH", 7698, NeedEmpress, () =>
                 {
                     AISoW.ShadowWar();
                     AISoC.DualPlane();
@@ -19064,7 +19466,7 @@ public class ArmyFarmerJoeDoAll
                     }
                 })
             && SoCBoss(7699, "lagunabeach", "Heart of Chaos", () => Story.KillQuest(7699, "lagunabeach", "Heart of Chaos"))
-            && StoryStep("C3_SOC_STORY_LAGUNA", 7710, NeedEmpress, () =>
+            && AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNA", 7710, NeedEmpress, () =>
                 {
                     Story.KillQuest(7700, "lagunabeach", "Flying Fisheye");
                     // CoreSoC.Laguna up to the boss.
@@ -19091,7 +19493,7 @@ public class ArmyFarmerJoeDoAll
                     }
                 })
             && SoCBoss(7711, "laguna", "Writhing Chaos", () => Story.KillQuest(7711, "laguna", "Writhing Chaos"))
-            && StoryStep("C3_SOC_STORY_BRIGHTSHADOW", 7736, NeedEmpress, () =>
+            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTSHADOW", 7736, NeedEmpress, () =>
                 {
                     Story.KillQuest(7712, "laguna", "Chaos Roe");
                     AISoC.ShadowOff();
@@ -19109,7 +19511,7 @@ public class ArmyFarmerJoeDoAll
             && SoCBoss(7737, "brightshadow", "Gravelyn the Good",
                 () => Story.KillQuest(7737, "BrightShadow", "Gravelyn the Good", AutoCompleteQuest: false))
             // BrightShadow (7738), BrightChaos, BrightForest, BrightForestPast: no boss of the wiki list.
-            && StoryStep("C3_SOC_STORY_BRIGHTFOREST", 7766, NeedEmpress, () =>
+            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTFOREST", 7766, NeedEmpress, () =>
                 {
                     AISoC.BrightShadow();
                     AISoC.BrightChaos();
@@ -19123,7 +19525,7 @@ public class ArmyFarmerJoeDoAll
             && RunGroupFarmStep(
                 "STEP4A_AI_C3_SHADOWFLAME_ARMOR_SCRAP",
                 ClassType.Boss,
-                () => !NeedEmpress() || (QDone(7768) && Has(scrap, ScrapNeed())),
+                () => !NeedEmpress() || (AIQDone(7768) && AIHas(scrap, ScrapNeed())),
                 () =>
                 {
                     core.AddDrop(scrap);
@@ -19131,7 +19533,7 @@ public class ArmyFarmerJoeDoAll
                     core.RegisterQuests(7768);
                     try
                     {
-                        while (!Bot.ShouldExit && !(QDone(7768) && core.CheckInventory(scrap, ScrapNeed())))
+                        while (!Bot.ShouldExit && !(AIQDone(7768) && core.CheckInventory(scrap, ScrapNeed())))
                         {
                             core.HuntMonster("brightforest", "Shadowflame Scout", "ShadowFlame Troops \"Informed\"", 30, log: false);
                             core.HuntMonster("brightforest", "ShadowFlame Dragon", "ShadowFlame Dragon \"Informed\"", log: false);
@@ -19145,322 +19547,20 @@ public class ArmyFarmerJoeDoAll
                 },
                 "brightforest"
             );
+    }
 
-        // ---- Prerequisite stories (official methods, helpers follow) ----
-        if (!StoryStep("STORY_DARKON_THE_WORLD", 8733, NeedAny, () => AIAstravia.TheWorld())
-            || !StoryStep("STORY_SHADOW_OF_DOOM", 0, NeedAny, () => AIShadowofDoom.DoAll())
-            || !StoryStep("STORY_FABLE_FOREST", 3313, NeedAny, () => AIFableForest.StoryLine())
-            || !StoryStep("STORY_SUNLIGHT_ZONE", 0, NeedAny, () => AOR.SunlightZone())
-            || !StoryStep("STORY_SEPULCHURE_SAGA", 0, NeedAny, () => AISepulchureSaga.CompleteSS()))
-            return false;
-
-        // ---- 0: dropped in /oaklore during 9693 ----
-        if (!Ing(0, "FOOL", ArcanaCards[0], 1, F, "oaklore", () =>
-                {
-                    core.EnsureAccept(9693);
-                    core.KillMonster("oaklore", "r1", "Spawn", "Undead Infantry", ArcanaCards[0], 1, isTemp: false);
-                }))
-            return false;
-
-        bool ok =
-            // 1 - The Magician's Desire
-            Ing(1, "STAFF_OF_INVERSION", "Staff of Inversion", 1, ClassType.Boss, "escherion",
-                () => core.KillEscherion("Staff of Inversion", isTemp: false))
-            && Merge(
-                1,
-                "BATTLEMAGE_ARMOR",
-                "BattleMage Armor",
-                () => Adv.BuyItem("castleroof", 749, "BattleMage Armor", 1, shopItemID: 12773)
-            )
-            && Drop(
-                1,
-                "NIGHTLOCKE_STAFF",
-                "aqw3d",
-                "Nightlocke Staff",
-                "Nightlocke War Staff",
-                1,
-                cell: "r13",
-                pad: "Left"
-            )
-            && Drop(
-                1,
-                "CALAMITOUS_WARLIC",
-                "ruinedcrown",
-                "Calamitous Warlic",
-                "Calamitous Warlic's Tome",
-                1,
-                cell: "r10",
-                pad: "Left"
-            )
-            // 2 - The High Priestess' Intuition
-            && Drop(
-                2,
-                "DISHPAN_CLERIC",
-                "cleric",
-                "Chaos Dragon",
-                "Dishpan Cleric Costume",
-                1,
-                cell: "Frame3",
-                pad: "Left"
-            )
-            && Merge(2, "CHAOTIC_HEALER", "Chaotic Healer", () => Adv.BuyItem("newfinale", 891, "Chaotic Healer"))
-            && Merge(
-                2,
-                "BATTLE_CLERIC",
-                "Battle Cleric of the Dragon",
-                () => TTMerge.BuyAllMerge("Battle Cleric of the Dragon")
-            )
-            && Drop(2, "AMIA", "fotia", "Amia the Cult Leader", "Amia's Cult Secret", 2, cell: "r6", pad: "Left")
-            // 3 - The Empress' Initiative
-            && Merge(
-                3,
-                "QUEENS_SAGE_SCYTHE",
-                "Queen's Sage Scythe",
-                () => AIGooseMerge.BuyAllMerge("Queen's Sage Scythe")
-            )
-            && ShadowFlameEmpressSteps()
-            && Merge(3, "SHADOWFLAME_EMPRESS", empress, () => AIBrightForestMerge.BuyAllMerge(empress))
-            && Drop(3, "QUEEN_OF_MONSTERS", "transformation", "Queen of Monsters", "Fragment of the Queen", 10,
-                before: () => Bot.Quests.UpdateQuest(8094))
-            && DropById(3, "EMPRESS_FINGER", "firstobservatory", 13, "Empress' Finger's Ring", 3)
-            // 4 - The Emperor's Authority
-            && Drop(4, "LAKEN", "evilwarnul", "Laken", "King Klunk's Crown", 1)
-            // Na'al: /infernalarena is a 1-player map, so story and buy stay per account, with InfernalArenaLW's
-            // fights.
-            && SoloMapMerge(4, "CROWNED_SKULL", "Crowned Skull of Na'al", () =>
-                {
-                    if (RunInfernalArenaStoryLW())
-                        Adv.BuyItem("infernalarena", 2336, "Crowned Skull of Na'al");
-                })
-            && Merge(4, "ZEALOUS_CROWN", "Zealous Crown", () => AIDoomLegacyMerge.BuyAllMerge("Zealous Crown"))
-            && Drop(4, "LICH_EMPEROR", "warundead", "Lich Emperor", "Lich Emperor's Catalyst", 4)
-            // 5 - The Hierophant's Servitude
-            && Drop(5, "XAVIER_LIONFANG", "poisonforest", "Xavier Lionfang", "Divine Elixir", 55)
-            // 100 Lumin Badge from Queen of Hope in /celestialarenad (1-player): a long farm, so damage goes first.
-            && SoloMapMerge(
-                5,
-                "BLESSED_ABEZETH",
-                "Blessed Abezeth",
-                () => AICelestialChallengerMerge.BuyAllMerge("Blessed Abezeth"),
-                damageFirst: true
-            )
-            && Merge(
-                5,
-                "INQUISITOR_OF_LIGHT",
-                "Inquisitor of the Light",
-                () => AISpoilsofLightMerge.BuyAllMerge("Inquisitor of the Light")
-            )
-            && Drop(5, "CHAOSWEAVER_CLERIC", "chaosweb", "ChaosWeaver Cleric", "Chaos Weaver Cleric's Doctrine", 5)
-            // 6 - The Lovers' Embrace
-            && Drop(6, "PLATINUM_MECH_DRAGON", "battlewedding", "Platinum Mech Dragon", "Love Token", 666, F)
-            && Drop(6, "VOREFAX", "portalmazec", "Vorefax ", "Time Heart", 166)
-            && Drop(6, "VALSARIAN", "pride", "Valsarian", "Storm Heart", 6)
-            && Drop(6, "MERCUTIO", "mercutio", "Mercutio", "Mercutio's Heart", 66)
-            // 7 - The Chariot's Triumph
-            && Ing(7, "RACING_TROPHY", "Racing Trophy", 300, F, null, () =>
-                {
-                    while (!Bot.ShouldExit && !core.CheckInventory("Racing Trophy", 300))
-                    {
-                        core.ChainComplete(746);
-                        Bot.Wait.ForPickup("Racing Trophy");
-                    }
-                })
-            && Merge(7, "SPHINX_SENTINEL", "Sphinx Sentinel", () => AICrocriverMerge.BuyAllMerge("Sphinx Sentinel"))
-            && Drop(7, "LUCID_NIGHTMARE", "deadmoor", "Lucid Nightmare", "Dread Deadmoor BattleAxe", 1)
-            && Drop(7, "SMU_BRUTALCORN", "ultrabrutalcorn", "SMU BrutalCorn", "SMU Brutalcorn's Horn", 77)
-            // 8 - Justice's Righteousness
-            && Ing(8, "OUROBOROS_SCALE", "Ouroboros Scale", 88, ClassType.Boss, "camlan", () => FarmOuroborosScale(88))
-            && Drop(8, "IMBALANCED_MAGE", "lightoviacave", "Imbalanced Mage", "Libran Scales", 1, F)
-            && Drop(8, "SEPULCHUROTH", "shadowstrike", "Sepulchuroth", "Akriloth's Scale", 888)
-            && Drop(
-                8,
-                "ARCHFIEND_DRAGONKNIGHT",
-                "underlair",
-                "ArchFiend DragonKnight",
-                "ArchFiend DragonKnight's Scale",
-                8
-            )
-            // 9 - The Hermit's Solitude
-            && Drop(9, "FA", "garden", "Fa", "Fa's Gamer Fuel", 99)
-            && Drop(9, "MAJOR_MUSHROOM", "mverse", "Major Mushroom", "ARTX 3090 Controller", 1)
-            && Drop(9, "SOULSEEKER", "marsh2", "Soulseeker", "Soulseeker's Grim Hood", 1, F)
-            && Drop(9, "NOTHING", "pocketdimension", "Nothing", "Nothing's Solus", 999, F)
-            // 10 - Wheel of Fortune's Destiny
-            && Drop(10, "LUCKY", "pilgrimage", "Lucky", "Lucky Pet", 1)
-            && QuestLoop(10, "SECOND_CHANCE_COIN", "Second Chance Coin", 10, 7781, "yokaigrave", () =>
-                {
-                    Adv.BuyItem("onsen", 1926, "Gachapon Coin", Log: false);
-                    core.HuntMonster("yokaigrave", "Skello Kitty", "Skello Kitty Bone", log: false);
-                })
-            && Drop(10, "TREASURE_CHEST", "finalbattle", "*", "Treasure Chest", 250, F, "r2", "Left")
-            && Drop(10, "ULTRA_LOBTHULHU", "ultralob", "Ultra Lobthulhu", "Ultra Lobthulu's Fortune", 100)
-            // 11 - Strength's Fortitude
-            && Merge(
-                11,
-                "MARTIAL_ARTIST_GI",
-                "Enchanted Martial Artist's Gi",
-                () => AISuperSlayinMerge.BuyAllMerge("Enchanted Martial Artist's Gi")
-            )
-            && Merge(
-                11,
-                "STRONG_AXE_OF_GOLMOTH",
-                "Strong Axe of Golmoth",
-                () => AIDreampalaceMerge.BuyAllMerge("Strong Axe of Golmoth")
-            )
-            && Potion(11, "FORTITUDE_TONIC", "Fortitude Tonic", 11)
-            && Drop(11, "STRONG_DRAG", "dracocon", "Strong Drag", "Strong Drag's Intact Wing", 11)
-            // 12 - The Hanged Man's Discernment
-            && Drop(
-                12,
-                "HIGH_LEGION_INQUISITOR",
-                "archportal",
-                "High Legion Inquisitor",
-                "Chained Rune Bonebreakers",
-                1
-            )
-            && DropById(12, "NOBLE_SACRIFICE", "necrodungeon", 48, "Noble Sacrifice", 1)
-            && Drop(12, "ZEUSTER", "battlefowl", "Zeuster Projection", "The Answer", 1)
-            && Drop(12, "ASTERO", "fortressdelve", "Astero", "Astero's Insight", 12)
-            // 13 - Death's Mortality
-            && Drop(13, "DEATH", "shadowattack", "Death", "Death's Oversight", 10, cell: "Boss", pad: "Left")
-            && Drop(13, "DEATH_PIT_MEDAL", "deathpit", "Training Dummy", "Death Pit Arena Medal", 250, F)
-            && Merge(
-                13,
-                "ENCHANTED_DEATHKNIGHT",
-                "Enchanted DeathKnight",
-                () => AIBonecastleMerge.BuyAllMerge("Enchanted DeathKnight")
-            )
-            && Drop(13, "SUPER_DEATH", "superdeath", "Super Death", "Super Death's Scythe Fragment", 13)
-            // 14 - Temperance's Frugality
-            && Merge(
-                14,
-                "CELESTIAL_WINGS",
-                "Celestial Wings of Guiding",
-                () => AICelestialRealmMerge.BuyAllMerge("Celestial Wings of Guiding")
-            )
-            && QuestLoop(14, "BLESSED_COFFEE_CUP", "Blessed Coffee Cup", 1, 5405, "sandsea",
-                () => core.HuntMonster("sandsea", "Oasis Monkey", "Pally Luwak Beans", log: false))
-            && Drop(14, "JON_SNOW", "snowmore", "Jon S'NOOOOOOO", "Northern Crown", 10)
-            && Drop(14, "AZKORATH", "infernalspire", "Azkorath", "Azkorath's Wing", 14)
-            // 15 - Devilish Temptation
-            && Drop(15, "DAGE_THE_LICH", "fiendpast", "Dage the Lich", "Fiendish Outlaw", 1)
-            && StoryStep("STORY_VOID_REFUGE", 9531, () => NeedCard(15), () => AIVoidRefuge.Storyline())
-            && QuestLoop(15, "FIENDISH_REMAINS", "Fiendish Remains", 50, 9532, "voidrefuge", () =>
-                {
-                    core.HuntMonster("voidrefuge", "Paladin Ascendant", "Sussurating Helm", 3, log: false);
-                    core.HuntMonster("voidrefuge", "Nation Outrider", "Scarred Coin", 8, log: false);
-                    core.HuntMonster("voidrefuge", "Carnage", "Carnage's Ichor", log: false);
-                })
-            && Drop(15, "BLACKRAWK", "ashfallcamp", "Blackrawk", "Glass Horns", 1)
-            && Drop(15, "FIEND_CHAMPION", "originul", "Fiend Champion", "Fiend Champion's Spike", 15)
-            // 16 - The Tower's Upheaval
-            && QuestLoop(16, "EARTH_STONE", "Earth Stone", 500, 3317, "fableforest", () =>
-                {
-                    core.HuntMonster("fableforest", "Earth Elemental", "Earth Aura", 5, log: false);
-                    core.HuntMonster("fableforest", "Undead Satyr", "Satyr Hoof", 5, log: false);
-                })
-            && Solo(
-                "C16_DRAGON_RUNESTONE",
-                () => !NeedCard(16) || Has("Dragon Runestone", 20),
-                () => Farm.DragonRunestone(20),
-                F
-            )
-            && Merge(
-                16,
-                "ARCANGROVE_TOWER_HOUSE",
-                "Arcangrove Tower House",
-                () => AIThreeLittleWolvesMerge.BuyAllMerge("Arcangrove Tower House")
-            )
-            && Drop(16, "NEVANNA", "gaiazor", "Nevanna", "Nevanna's Revelation", 16)
-            // 17 - The Star's Hope
-            && Drop(17, "STAR_SPRITES", "starsinc", "Star Sprites", "Star Scrap", 500, F)
-            && Drop(17, "TRAINING_PARTNER", "herolobby", "Training Partner", "Rising Star Token", 116)
-            && Drop(17, "ETERNAL_DRAGON", "deadlines", "Eternal Dragon", "Dark Stars", 1)
-            && Drop(17, "STAR_SAPPHIRE", "skytower", "Star Sapphire", "Star Sapphire Fragment", 17)
-            // 18 - The Moon's Illusion
-            && Drop(18, "MOON_ROCK", "lunacove", "*", "Moon Rock Fragments", 300, F, "r2", "Right")
-            && Drop(18, "MARCHOSIAS", "marchosiasfight", "Marchosias", "Blood Moon Warrior", 1)
-            && Merge(
-                18,
-                "CELESTIAL_KHOPESH",
-                "Celestial Khopesh",
-                () => AIMoonlightKhopeshMerge.BuyAllMerge("Celestial Khopesh")
-            )
-            && Drop(
-                18,
-                "THE_MOON",
-                "astravia",
-                "The Moon",
-                "The Moon's Reflection",
-                18,
-                before: () => Bot.Quests.UpdateQuest(8000)
-            )
-            // 19 - The Sun's Optimism
-            && Drop(19, "TITANIC_PALADIN", "titanattack", "Titanic Paladin", "Golden Sun Seal", 190)
-            && Ing(19, "SUN_ZONE_CHIT", "Sun Zone Chit", 190, F, "sunlightzone", () => FarmSunZoneChits(190))
-            && Merge(
-                19,
-                "ARMOR_OF_THE_SUN",
-                "Armor of the Sun",
-                () => AIThirdspellMerge.BuyAllMerge("Armor of the Sun")
-            )
-            && Drop(
-                19,
-                "THE_SUN",
-                "astraviacastle",
-                "The Sun",
-                "The Sun's Enlightenment",
-                19,
-                before: () => Bot.Quests.UpdateQuest(8256)
-            )
-            // 20 - Judgement's Absolution
-            && Drop(20, "TRUMPETER", "astraviajudge", "Trumpeter", "Trumpet", 1)
-            && Potion(20, "JUDGMENT_TONIC", "Judgment Tonic", 20)
-            && Merge(
-                20,
-                "LANCE_OF_DOOM_REBORN",
-                "Enchanted Lance of Doom Reborn",
-                () => AIShadowMerge.BuyAllMerge("Enchanted Lance of Doom Reborn")
-            )
-            && Drop(20, "MINOS", "judgement", "Minos", "Minos' Sentence", 20)
-            // 21 - The World's Voyage: 22 of each Darkon currency
-            && Ing(21, "DARKONS_RECEIPT", "Darkon's Receipt", 22, F, null, () => Darkon.FarmReceipt(22))
-            && Ing(21, "TEETH", "Teeth", 22, F, null, () => Darkon.Teeth(22))
-            && Ing(21, "LAS_GRATITUDE", "La's Gratitude", 22, F, null, () => Darkon.LasGratitude(22))
-            && Ing(21, "ASTRAVIAN_MEDAL", "Astravian Medal", 22, F, null, () => Darkon.AstravianMedal(22))
-            && Ing(21, "A_MELODY", "A Melody", 22, F, null, () => Darkon.AMelody(22))
-            && Ing(
-                21,
-                "BANDITS_CORRESPONDENCE",
-                "Bandit's Correspondence",
-                22,
-                F,
-                null,
-                () => Darkon.BanditsCorrespondence(22)
-            )
-            && Ing(21, "SUKIS_PRESTIGE", "Suki's Prestige", 22, F, null, () => Darkon.SukisPrestiege(22))
-            && Ing(21, "ANCIENT_REMNANT", "Ancient Remnant", 22, F, null, () => Darkon.AncientRemnant(22))
-            && Ing(21, "MOURNING_FLOWER", "Mourning Flower", 22, F, null, () => Darkon.WheelofFortune(22, 0))
-            && Ing(
-                21,
-                "UNFINISHED_MUSICAL_SCORE",
-                "Unfinished Musical Score",
-                22,
-                F,
-                null,
-                () => Darkon.UnfinishedMusicalScore(22)
-            );
-        if (!ok)
-            return false;
+    private bool RunAICardMergesAndClass()
+    {
+        CoreBots core = CoreBots.Instance;
 
         // ---- Card merges (shop 2434) and the five quests ----
         for (int card = 1; card < ArcanaCards.Length && !Bot.ShouldExit; card++)
         {
             int c = card;
             if (
-                !Solo(
+                !AISolo(
                     $"C{c}_MERGE",
-                    () => !NeedCard(c),
+                    () => !AINeedCard(c),
                     () => Adv.BuyItem("arcana", 2434, ArcanaCards[c]),
                     ClassType.Farm
                 )
@@ -19476,8 +19576,8 @@ public class ArmyFarmerJoeDoAll
             (9697, 21, 21)
         })
         {
-            if (!RunCoordinatedTurnInStep($"STEP4A_AI_{questId}_TURNIN", () => HasAI() || QDone(questId),
-                    () => HasAI() || QDone(questId), () =>
+            if (!RunCoordinatedTurnInStep($"STEP4A_AI_{questId}_TURNIN", () => HasArcanaInvoker() || AIQDone(questId),
+                    () => HasArcanaInvoker() || AIQDone(questId), () =>
                     {
                         UnbankIfOwned(ArcanaCards[first..(last + 1)]);
                         core.EnsureAccept(questId);
@@ -19486,10 +19586,11 @@ public class ArmyFarmerJoeDoAll
                 return false;
         }
 
-        if (!Solo("CLASS_BUY", HasAI, () => Adv.BuyItem("arcana", 2436, ai), ClassType.Farm))
+        if (!AISolo("CLASS_BUY", HasArcanaInvoker, () => Adv.BuyItem("arcana", 2436, AIClass), ClassType.Farm))
             return false;
 
-        return RankUpClassTogether("STEP4A_AI_RANK_10", ai);
+        return RankUpClassTogether("STEP4A_AI_RANK_10", AIClass);
+    
     }
 
     // Infernal Arena story (9356-9377) with InfernalArenaLW (user 2026-12-03: use it wherever /infernalarena is
@@ -20075,45 +20176,119 @@ public class ArmyFarmerJoeDoAll
     private bool RunStep4AAwescended()
     {
         CoreBots core = CoreBots.Instance;
-        string[] museumSet = {
-            "Awescended",
-            "Awescended Omni Armblades",
-            "Awescended Omni Cowl",
-            "Awescended Omni Wings"
-        };
-        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
-        bool QDone(int questId) => core.isCompletedBefore(questId, log: false);
-        bool AweDone() => QDone(8042) && museumSet.All(i => Has(i));
+        bool AweDone() => AweQDone(8042) && AweMuseumSet.All(i => AweHas(i));
 
         if (Army.AllPlayersSatisfy("STEP4A_AWE_ALL_DONE", AweDone))
             return !Bot.ShouldExit;
 
-        bool Need8040() => !QDone(8040);
-        bool Need8041() => !QDone(8041);
-        bool Need8042() => !QDone(8042);
-        bool Need8041Item(string item) => Need8041() && !Has(item);
-        bool Need8042Item(string item) => Need8042() && !Has(item);
+        if (
+            !RunAweLoreQuests()
+            || !RunAweArtifactHunting8040()
+            || !RunAwe8041VadenAndZular()
+            || !RunAwe8041FortitudeHubris()
+            || !RunAwe8041FinalPartsAndTurnIn()
+            || !RunAwe8042ArmorAndHelmOfAwe()
+            || !RunAwe8042DrakathArmor()
+        )
+            return false;
 
-        bool Solo(string step, Func<bool> done, Action work, ClassType loadout = ClassType.Solo) =>
-            RunSoloOkStep($"STEP4A_AWE_{step}", done, () =>
-            {
-                PrepareCombatLoadoutForArmy(loadout);
+        // ---- 8042: Ektorax parts, turn-in (skipped while a daily-bound item is missing), museum set ----
+        string[] awe8042 = { "Helm of Awe", "Original Drakath Armor", "Sepulchure's Original Helm", "Arch DoomKnight",
+            "Armor of Awe" };
+        if (!AweHunt("8042_EKTORAX", AweNeed8042, 8042, "ectocave", "Ektorax", "Bin Jett's Salvaged Armor Part", 50)
+            || !AweTurnIn("8042_TURNIN",
+                () => !AweNeed8042() || !awe8042.All(i => AweHas(i)) || !AweHas("Bin Jett's Salvaged Armor Part", 50), () =>
+                {
+                    UnbankIfOwned(awe8042);
+                    UnbankIfOwned("Bin Jett's Salvaged Armor Part");
+                    core.EnsureAccept(8042);
+                    core.EnsureComplete(8042);
+                })
+            || !AweSolo("MUSEUM_SET", () => !AweQDone(8042) || AweMuseumSet.All(i => AweHas(i)), () =>
+                {
+                    foreach (string item in AweMuseumSet.Where(i => !AweHas(i)))
+                        core.BuyItem("museum", 1994, item);
+                }))
+            return false;
+
+        if (!AweDone())
+            core.Logger("Awescended: waiting for daily-bound items (Dage's Scroll Fragment x13 / BLoD metals). "
+                + "Skipping for today; a later run continues it.");
+        return !Bot.ShouldExit;
+    }
+
+    private static readonly string[] AweMuseumSet =
+    {
+        "Awescended",
+        "Awescended Omni Armblades",
+        "Awescended Omni Cowl",
+        "Awescended Omni Wings"
+    };
+
+    private static readonly string[] AweFandHDrops =
+    {
+        "Hubris's Final Blade Shard",
+        "Hubris' Magic Essence",
+        "Hubris",
+        "Fortitude's Blade Shards",
+        "Fortitude's Magic Essence",
+        "Fortitude",
+        "Fortitude + Hubris"
+    };
+
+    private bool AweHas(string item, int quant = 1) => CoreBots.Instance.CheckInventory(item, quant, toInv: false);
+
+    private bool AweQDone(int questId) => CoreBots.Instance.isCompletedBefore(questId, log: false);
+
+    private bool AweNeed8040() => !AweQDone(8040);
+
+    private bool AweNeed8041() => !AweQDone(8041);
+
+    private bool AweNeed8042() => !AweQDone(8042);
+
+    private bool AweNeed8041Item(string item) => AweNeed8041() && !AweHas(item);
+
+    private bool AweNeed8042Item(string item) => AweNeed8042() && !AweHas(item);
+
+    private bool AweSolo(string step, Func<bool> done, Action work, ClassType loadout = ClassType.Solo) =>
+        RunSoloOkStep($"STEP4A_AWE_{step}", done, () =>
+        {
+            PrepareCombatLoadoutForArmy(loadout);
+            work();
+        });
+
+    private bool AweHunt(string step, Func<bool> enabled, int questId, string map, string monster, string item, int quant,
+        ClassType role = ClassType.Boss, string? cell = null, string? pad = null,
+        Action<CoreBots>? before = null) =>
+        RunCoordinatedHuntStep($"STEP4A_AWE_{step}", questId, map, monster, item, quant, isTemp: false, role: role,
+            cell: cell, pad: pad, beforeHunt: before, isEnabled: enabled);
+
+    private bool AweTurnIn(string step, Func<bool> done, Action work) =>
+        RunCoordinatedTurnInStep($"STEP4A_AWE_{step}", done, done, work);
+
+    private bool AweFight(string step, Func<bool> done, string map, string monster, Action work) =>
+        RunCoordinatedCombatStep($"STEP4A_AWE_{step}", done, done, monster, ClassType.Boss, () =>
+        {
+            if (!done())
                 work();
-            });
-        bool Hunt(string step, Func<bool> enabled, int questId, string map, string monster, string item, int quant,
-            ClassType role = ClassType.Boss, string? cell = null, string? pad = null,
-            Action<CoreBots>? before = null) =>
-            RunCoordinatedHuntStep($"STEP4A_AWE_{step}", questId, map, monster, item, quant, isTemp: false, role: role,
-                cell: cell, pad: pad, beforeHunt: before, isEnabled: enabled);
-        bool TurnIn(string step, Func<bool> done, Action work) =>
-            RunCoordinatedTurnInStep($"STEP4A_AWE_{step}", done, done, work);
-        bool Fight(string step, Func<bool> done, string map, string monster, Action work) =>
-            RunCoordinatedCombatStep($"STEP4A_AWE_{step}", done, done, monster, ClassType.Boss, () =>
-            {
-                if (!done())
-                    work();
-            }, targetMap: map);
+        }, targetMap: map);
 
+    private bool AweNeedFandH() => AweNeed8041Item("Fortitude + Hubris");
+
+    private bool AweNeedHubris() => AweNeedFandH() && !AweHas("Hubris");
+
+    private bool AweNeedFortitude() => AweNeedFandH() && !AweHas("Fortitude");
+
+    private bool AweNeedSDD() => AweNeed8041Item("Shadow Dragon Defender");
+
+    private bool AweNeedEgg() => AweNeedSDD() && !AweQDone(6914) && !AweHas("Mysterious Egg");
+
+    private bool AweRelic(string part, int legendQuest, int fragments, int shards, string map, string monster,
+        Func<bool> needGear) =>
+        RunAweRelicSteps("STEP4A_AWE", part, legendQuest, fragments, shards, map, monster, needGear);
+
+    private bool RunAweLoreQuests()
+    {
         const ClassType F = ClassType.Farm;
         const ClassType S = ClassType.Solo;
 
@@ -20170,9 +20345,17 @@ public class ArmyFarmerJoeDoAll
             }))
             return false;
 
+        return true;
+    }
+
+    private bool RunAweArtifactHunting8040()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+
         // ---- 8040 Artifact Hunting ----
         const string staff = "The Supreme Arcane Staff";
-        if (!Fight("8040_LEDGERMAYNE", () => !Need8040() || Has(staff), "ledgermayne", "Ledgermayne", () =>
+        if (!AweFight("8040_LEDGERMAYNE", () => !AweNeed8040() || AweHas(staff), "ledgermayne", "Ledgermayne", () =>
                 {
                     core.AddDrop(staff);
                     core.EnsureAccept(8040);
@@ -20187,15 +20370,15 @@ public class ArmyFarmerJoeDoAll
                         Bot.Events.ExtensionPacketReceived -= LedgermayneZoneListener;
                     }
                 })
-            || !Solo("8040_BLOD_HANDLE", () => !Need8040() || Has("Blinding Light of Destiny Handle"),
+            || !AweSolo("8040_BLOD_HANDLE", () => !AweNeed8040() || AweHas("Blinding Light of Destiny Handle"),
                 () => Adv.BuyItem("doomwood", 276, "Blinding Light of Destiny Handle"))
-            || !Solo("8040_SROD", () => !Need8040() || Has("ShadowReaper Of Doom"), () => SRoDCore.ShadowReaperOfDoom())
-            || !Solo("8040_BLADE_OF_AWE",
-                () => !Need8040() || (Has("Blade of Awe") && Farm.FactionRank("Blade of Awe") >= 10),
+            || !AweSolo("8040_SROD", () => !AweNeed8040() || AweHas("ShadowReaper Of Doom"), () => SRoDCore.ShadowReaperOfDoom())
+            || !AweSolo("8040_BLADE_OF_AWE",
+                () => !AweNeed8040() || (AweHas("Blade of Awe") && Farm.FactionRank("Blade of Awe") >= 10),
                 () => Farm.BladeofAweREP(10, true), F)
-            || !Hunt("8040_MIRROR_SHIELD", Need8040, 8040, "cornelis", "Gargoyle", "Mirror Shield Fragment", 50, F,
+            || !AweHunt("8040_MIRROR_SHIELD", AweNeed8040, 8040, "cornelis", "Gargoyle", "Mirror Shield Fragment", 50, F,
                 "Side1", "Left")
-            || !TurnIn("8040_TURNIN", () => !Need8040(), () =>
+            || !AweTurnIn("8040_TURNIN", () => !AweNeed8040(), () =>
                 {
                     UnbankIfOwned(staff, "ShadowReaper Of Doom", "Blade of Awe", "Mirror Shield Fragment",
                         "Blinding Light of Destiny Handle");
@@ -20204,34 +20387,38 @@ public class ArmyFarmerJoeDoAll
                 }))
             return false;
 
-        // ---- 8041 What Does Lore Have in Store? ----
-        bool NeedFandH() => Need8041Item("Fortitude + Hubris");
-        bool NeedHubris() => NeedFandH() && !Has("Hubris");
-        bool NeedFortitude() => NeedFandH() && !Has("Fortitude");
-        bool NeedSDD() => Need8041Item("Shadow Dragon Defender");
-        bool NeedEgg() => NeedSDD() && !QDone(6914) && !Has("Mysterious Egg");
-        string[] fhDrops = {
-            "Hubris's Final Blade Shard",
-            "Hubris' Magic Essence",
-            "Hubris",
-            "Fortitude's Blade Shards",
-            "Fortitude's Magic Essence",
-            "Fortitude",
-            "Fortitude + Hubris"
-        };
+        return true;
+    }
 
-        if (!Hunt("8041_VADEN_TOKENS", () => Need8041Item("Vaden's Helm"), 8041, "bonecastlec", "Vaden",
+    private bool RunAwe8041VadenAndZular()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+
+        if (!AweHunt("8041_VADEN_TOKENS", () => AweNeed8041Item("Vaden's Helm"), 8041, "bonecastlec", "Vaden",
                 "Vaden Helm Token", 333, cell: "r25", pad: "Bottom")
-            || !Solo("8041_VADEN_HELM", () => !Need8041Item("Vaden's Helm"),
+            || !AweSolo("8041_VADEN_HELM", () => !AweNeed8041Item("Vaden's Helm"),
                 () => core.BuyItem("bonecastlec", 1242, "Vaden's Helm", shopItemID: 3740))
-            || !Solo(
+            || !AweSolo(
                 "8041_ARMOR_OF_ZULAR",
-                () => !Need8041Item("Armor of Zular"),
+                () => !AweNeed8041Item("Armor of Zular"),
                 () => AwescendedCore.ArmorOfZular(),
                 F
-            )
+            ))
+            return false;
+
+        return true;
+    }
+
+    private bool RunAwe8041FortitudeHubris()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+
+        if (
             // Fortitude + Hubris: story 6593-6603, then the boss parts together.
-            || !RunCoordinatedStoryChain("STEP4A_AWE_FH", new CoordinatedStoryStep[]
+            !RunCoordinatedStoryChain("STEP4A_AWE_FH", new CoordinatedStoryStep[]
                 {
                     StoryKill(6593, "stalagbite", "Balboa", S),
                     new(6594, "pines", "*", c =>
@@ -20269,71 +20456,82 @@ public class ArmyFarmerJoeDoAll
                         isCombat: false
                     ),
                     StoryKill(6603, "razorclaw", "Enraged Razorclaw", S),
-                }, isEnabled: NeedFandH, "Zorbak's Secret G-Rave Key", "Sword's Cost", "Shards of the Sword")
-            || !Hunt("FH_HUBRIS_BLADE_SHARD", NeedHubris, 6604, "doomwood", "Doomwood Ectomancer",
-                "Hubris's Final Blade Shard", 1, F, "r6a", "Right", c => c.AddDrop(fhDrops))
-            || !Hunt("FH_STYX_HYDRA", NeedHubris, 6604, "styx", "Styx Hydra", "Hubris' Magic Essence", 50,
-                before: c => c.AddDrop(fhDrops))
+                }, isEnabled: AweNeedFandH, "Zorbak's Secret G-Rave Key", "Sword's Cost", "Shards of the Sword")
+            || !AweHunt("FH_HUBRIS_BLADE_SHARD", AweNeedHubris, 6604, "doomwood", "Doomwood Ectomancer",
+                "Hubris's Final Blade Shard", 1, F, "r6a", "Right", c => c.AddDrop(AweFandHDrops))
+            || !AweHunt("FH_STYX_HYDRA", AweNeedHubris, 6604, "styx", "Styx Hydra", "Hubris' Magic Essence", 50,
+                before: c => c.AddDrop(AweFandHDrops))
             // Hubris' Handle is temp: Trigoras and the turn-in in the same work.
-            || !Fight("FH_HUBRIS_TRIGORAS", () => !NeedHubris(), "trigoras", "Trigoras", () =>
+            || !AweFight("FH_HUBRIS_TRIGORAS", () => !AweNeedHubris(), "trigoras", "Trigoras", () =>
                 {
-                    core.AddDrop(fhDrops);
+                    core.AddDrop(AweFandHDrops);
                     UnbankIfOwned("Hubris's Final Blade Shard", "Hubris' Magic Essence");
                     core.EnsureAccept(6604);
                     core.KillTrigoras("Hubris' Handle", isTemp: true);
                     core.EnsureComplete(6604);
                     Bot.Wait.ForPickup("Hubris");
                 })
-            || !Hunt("FH_MUMMY_SHARDS", NeedFortitude, 6605, "mummies", "Mummy", "Fortitude's Blade Shards", 100, F,
-                before: c => { c.AddDrop(fhDrops); Bot.Quests.UpdateQuest(4616); })
-            || !Hunt(
+            || !AweHunt("FH_MUMMY_SHARDS", AweNeedFortitude, 6605, "mummies", "Mummy", "Fortitude's Blade Shards", 100, F,
+                before: c => { c.AddDrop(AweFandHDrops); Bot.Quests.UpdateQuest(4616); })
+            || !AweHunt(
                 "FH_DESTERRAT_MOYA",
-                NeedFortitude,
+                AweNeedFortitude,
                 6605,
                 "banished",
                 "Desterrat Moya",
                 "Fortitude's Magic Essence",
                 50,
-                before: c => c.AddDrop(fhDrops)
+                before: c => c.AddDrop(AweFandHDrops)
             )
             // Fortitude's Handle is temp: Enfield and the turn-in in the same work.
-            || !Fight("FH_FORTITUDE_ENFIELD", () => !NeedFortitude(), "iceplane", "Enfield", () =>
+            || !AweFight("FH_FORTITUDE_ENFIELD", () => !AweNeedFortitude(), "iceplane", "Enfield", () =>
                 {
-                    core.AddDrop(fhDrops);
+                    core.AddDrop(AweFandHDrops);
                     UnbankIfOwned("Fortitude's Blade Shards", "Fortitude's Magic Essence");
                     core.EnsureAccept(6605);
                     core.HuntMonster("iceplane", "Enfield", "Fortitude's Handle");
                     core.EnsureComplete(6605);
                     Bot.Wait.ForPickup("Fortitude");
                 })
-            || !Fight("FH_ASPECTS", () => !NeedFandH(), "skytower", "*", () =>
+            || !AweFight("FH_ASPECTS", () => !AweNeedFandH(), "skytower", "*", () =>
                 {
-                    core.AddDrop(fhDrops);
+                    core.AddDrop(AweFandHDrops);
                     UnbankIfOwned("Hubris", "Fortitude");
                     // As the official: KillQuest hunts the quest's requirements from both Aspects.
                     Story.KillQuest(6606, "skytower", new[] { "Aspect of Good", "Aspect of Evil" });
                     Bot.Wait.ForPickup("Fortitude + Hubris");
-                })
+                }))
+            return false;
+
+        return true;
+    }
+
+    private bool RunAwe8041FinalPartsAndTurnIn()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+
+        if (
             // Shadow Dragon Defender: DoT 7724 used the first Mysterious Egg up; Hatch the Egg needs another.
-            || !RunDoTMysteriousEgg("STEP4A_AWE_EGG", NeedEgg)
-            || !Solo("8041_HATCH_THE_EGG", () => !NeedSDD() || (QDone(6914) && Has("Manticore Cub Pet")),
+            !RunDoTMysteriousEgg("STEP4A_AWE_EGG", AweNeedEgg)
+            || !AweSolo("8041_HATCH_THE_EGG", () => !AweNeedSDD() || (AweQDone(6914) && AweHas("Manticore Cub Pet")),
                 () => AweHatch.Hatch(), F)
-            || !Solo("8041_SHADOW_DRAGON_DEFENDER", () => !NeedSDD(), () =>
+            || !AweSolo("8041_SHADOW_DRAGON_DEFENDER", () => !AweNeedSDD(), () =>
                 {
                     core.BuyItem("mysteriousegg", 1728, "Shadow Dragon Defender");
                     core.ToBank("Manticore Cub Pet");
                 })
-            || !Solo("8041_SILVER_EXALTED_PALADIN", () => !Need8041Item("Silver Exalted Paladin"),
+            || !AweSolo("8041_SILVER_EXALTED_PALADIN", () => !AweNeed8041Item("Silver Exalted Paladin"),
                 () => AweSEP.SilverExaltedPaladin())
-            || !Solo("8041_BAMBOOZLE", () => !Need8041() || QDone(7292), () => AweBamboozle.BamboozleQuest())
-            || !Solo("8041_J6", () => !Need8041() || QDone(2858), () => AweJ6.J6())
-            || !Solo(
+            || !AweSolo("8041_BAMBOOZLE", () => !AweNeed8041() || AweQDone(7292), () => AweBamboozle.BamboozleQuest())
+            || !AweSolo("8041_J6", () => !AweNeed8041() || AweQDone(2858), () => AweJ6.J6())
+            || !AweSolo(
                 "8041_VALOTHS_CANNON",
-                () => !Need8041() || core.CheckInventory(60685, toInv: false),
-                DoValothsCannon,
+                () => !AweNeed8041() || core.CheckInventory(60685, toInv: false),
+                AweDoValothsCannon,
                 F
             )
-            || !TurnIn("8041_TURNIN", () => !Need8041(), () =>
+            || !AweTurnIn("8041_TURNIN", () => !AweNeed8041(), () =>
                 {
                     UnbankIfOwned(
                         "Armor of Zular",
@@ -20348,50 +20546,26 @@ public class ArmyFarmerJoeDoAll
                 }))
             return false;
 
-        void DoValothsCannon()
-        {
-            core.AddDrop(60685);
-            core.AddDrop("Floozer", "Rainbow Moonstone");
-            core.EnsureAccept(8043);
-            Adv.BuyItem("crashruins", 1212, "Valoth's Broken Cannon");
-            Adv.BuyItem("hyperspace", 603, "Peanut");
-            if (!Has("Floozer"))
-            {
-                core.EnsureAccept(7290);
-                if (!Has("Rainbow Moonstone"))
-                {
-                    core.EnsureAccept(7291);
-                    core.HuntMonster("earthstorm", "Sapphire Golem", "Chip of Sapphire");
-                    core.HuntMonster("earthstorm", "Ruby Golem", "Chip of Ruby");
-                    core.HuntMonster("earthstorm", "Emerald Golem", "Chip of Emerald");
-                    core.HuntMonster("earthstorm", "Diamond Golem", "Chip of Diamond");
-                    core.EnsureComplete(7291);
-                    Bot.Wait.ForPickup("Rainbow Moonstone");
-                }
-                core.EnsureComplete(7290);
-                Bot.Wait.ForPickup("Floozer");
-            }
-            core.EnsureComplete(8043);
-            Bot.Wait.ForPickup("Valoth's Cannon of Doom");
-        }
+        return true;
+    }
+
+    private bool RunAwe8042ArmorAndHelmOfAwe()
+    {
+        CoreBots core = CoreBots.Instance;
 
         // ---- 8042 Awe-scention: Armor of Awe + Helm of Awe (relics from Ultra bosses, CoreAwe.GetAweRelic) ----
         const string legendPass = "Legendary Awe Pass",
             guardianPass = "Guardian Awe Pass",
             armorPass = "Armor of Awe Pass";
-        bool NeedArmorOfAwe() => Need8042Item("Armor of Awe");
-        bool NeedHelmOfAwe() => Need8042Item("Helm of Awe");
+        bool NeedArmorOfAwe() => AweNeed8042Item("Armor of Awe");
+        bool NeedHelmOfAwe() => AweNeed8042Item("Helm of Awe");
 
-        bool Relic(string part, int legendQuest, int fragments, int shards, string map, string monster,
-            Func<bool> needGear) =>
-            RunAweRelicSteps("STEP4A_AWE", part, legendQuest, fragments, shards, map, monster, needGear);
-
-        if (!Relic("Pauldron", 4160, 15, 15, "gravestrike", "Ultra Akriloth", NeedArmorOfAwe)
-            || !Relic("Breastplate", 4163, 10, 10, "aqlesson", "Carnax", NeedArmorOfAwe)
-            || !Relic("Vambrace", 4166, 15, 15, "bloodtitan", "Ultra Blood Titan", NeedArmorOfAwe)
-            || !Relic("Gauntlet", 4169, 25, 5, "alteonbattle", "ULTRA Alteon", NeedArmorOfAwe)
-            || !Relic("Greaves", 4172, 10, 15, "bosschallenge", "Mutated Void Dragon", NeedArmorOfAwe)
-            || !Solo("ARMOR_OF_AWE", () => !NeedArmorOfAwe(), () =>
+        if (!AweRelic("Pauldron", 4160, 15, 15, "gravestrike", "Ultra Akriloth", NeedArmorOfAwe)
+            || !AweRelic("Breastplate", 4163, 10, 10, "aqlesson", "Carnax", NeedArmorOfAwe)
+            || !AweRelic("Vambrace", 4166, 15, 15, "bloodtitan", "Ultra Blood Titan", NeedArmorOfAwe)
+            || !AweRelic("Gauntlet", 4169, 25, 5, "alteonbattle", "ULTRA Alteon", NeedArmorOfAwe)
+            || !AweRelic("Greaves", 4172, 10, 15, "bosschallenge", "Mutated Void Dragon", NeedArmorOfAwe)
+            || !AweSolo("ARMOR_OF_AWE", () => !NeedArmorOfAwe(), () =>
                 {
                     UnbankIfOwned(
                         "Pauldron Relic",
@@ -20403,8 +20577,8 @@ public class ArmyFarmerJoeDoAll
                     core.BuyItem("museum", 1129, "Armor of Awe");
                     BankIfPresent(legendPass, guardianPass, armorPass);
                 })
-            || !Relic("Helm", 4175, 10, 5, "doomvaultb", "Undead Raxgore", NeedHelmOfAwe)
-            || !Solo("HELM_OF_AWE", () => !NeedHelmOfAwe(), () =>
+            || !AweRelic("Helm", 4175, 10, 5, "doomvaultb", "Undead Raxgore", NeedHelmOfAwe)
+            || !AweSolo("HELM_OF_AWE", () => !NeedHelmOfAwe(), () =>
                 {
                     UnbankIfOwned("Helm Relic");
                     core.BuyItem("museum", 1129, "Helm of Awe");
@@ -20412,40 +20586,48 @@ public class ArmyFarmerJoeDoAll
                 }))
             return false;
 
+        return true;
+    }
+
+    private bool RunAwe8042DrakathArmor()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+
         // ---- 8042: Seppy Helm / Arch DoomKnight (done by VDK; official fallbacks) ----
-        if (!Solo("SEPPY_HELM", () => !Need8042Item("Sepulchure's Original Helm"), () => AweSeppy.DoAll())
-            || !Solo("ARCH_DOOMKNIGHT", () => !Need8042Item("Arch DoomKnight"), () => ADKCore.DoAll(true)))
+        if (!AweSolo("SEPPY_HELM", () => !AweNeed8042Item("Sepulchure's Original Helm"), () => AweSeppy.DoAll())
+            || !AweSolo("ARCH_DOOMKNIGHT", () => !AweNeed8042Item("Arch DoomKnight"), () => ADKCore.DoAll(true)))
             return false;
 
         // ---- 8042: Original Drakath Armor (3882 Build Drakath's Armor, then /confrontation shop) ----
         const string blod = "Blinding Light of Destiny";
         const int drakathToken = 60796; // Get Your Original Drakath's Armor
         bool NeedDrakath() =>
-            Need8042Item("Original Drakath Armor") && !core.CheckInventory(drakathToken, toInv: false);
+            AweNeed8042Item("Original Drakath Armor") && !core.CheckInventory(drakathToken, toInv: false);
         bool blodTried = false;
-        bool NeedDrakathMats() => NeedDrakath() && Has(blod);
+        bool NeedDrakathMats() => NeedDrakath() && AweHas(blod);
 
-        if (!Solo("DRAKATH_BLOD", () => !NeedDrakath() || Has(blod) || blodTried, () =>
+        if (!AweSolo("DRAKATH_BLOD", () => !NeedDrakath() || AweHas(blod) || blodTried, () =>
                 {
                     // Weapon metals come from the Mine Crafting daily: when one is missing the official logs and
                     // stops, so one try per run; a later run continues.
                     blodTried = true;
                     BLoD.BlindingLightOfDestiny(BLODMethod.Fewest_Hours);
                 }, F)
-            || !Solo("DRAKATH_CHAOS_REP", () => !NeedDrakathMats() || Farm.FactionRank("Chaos") >= 10,
+            || !AweSolo("DRAKATH_CHAOS_REP", () => !NeedDrakathMats() || Farm.FactionRank("Chaos") >= 10,
                 () => Farm.ChaosREP(), F)
-            || !RunSuppliesStep("STEP4A_AWE_DRAKATH_UNI13", () => !NeedDrakathMats() || Has(Nation.Uni(13), 3),
+            || !RunSuppliesStep("STEP4A_AWE_DRAKATH_UNI13", () => !NeedDrakathMats() || AweHas(Nation.Uni(13), 3),
                 () =>
                 {
                     core.AddDrop(Nation.bagDrops);
                     FarmNationSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3));
                 },
                 F)
-            || !Solo("DRAKATH_LE_CHOCOLAT", () => !NeedDrakathMats() || Has("Le Chocolat"),
+            || !AweSolo("DRAKATH_LE_CHOCOLAT", () => !NeedDrakathMats() || AweHas("Le Chocolat"),
                 () => Adv.BuyItem("hyperspace", 194, "Le Chocolat"))
-            || !Hunt("DRAKATH_TREASURE_CHEST", NeedDrakathMats, 3882, "swordhavenundead", "*", "Treasure Chest", 100, F,
+            || !AweHunt("DRAKATH_TREASURE_CHEST", NeedDrakathMats, 3882, "swordhavenundead", "*", "Treasure Chest", 100, F,
                 "Left", "Right")
-            || !Hunt(
+            || !AweHunt(
                 "DRAKATH_FACE_OF_CHAOS",
                 NeedDrakathMats,
                 3882,
@@ -20456,7 +20638,7 @@ public class ArmyFarmerJoeDoAll
                 cell: "r1",
                 pad: "Left"
             )
-            || !TurnIn("DRAKATH_3882", () => !NeedDrakathMats() || !Has("Dage's Scroll Fragment", 13), () =>
+            || !AweTurnIn("DRAKATH_3882", () => !NeedDrakathMats() || !AweHas("Dage's Scroll Fragment", 13), () =>
                 {
                     UnbankIfOwned(blod, "Blade of Awe", "Face of Chaos", "Dage's Scroll Fragment", Nation.Uni(13),
                         "Le Chocolat", "Treasure Chest");
@@ -20465,8 +20647,8 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureComplete(3882);
                     Bot.Wait.ForPickup(drakathToken);
                 })
-            || !Solo("DRAKATH_ARMOR_BUY",
-                () => !Need8042Item("Original Drakath Armor") || !core.CheckInventory(drakathToken, toInv: false),
+            || !AweSolo("DRAKATH_ARMOR_BUY",
+                () => !AweNeed8042Item("Original Drakath Armor") || !core.CheckInventory(drakathToken, toInv: false),
                 () =>
                 {
                     UnbankIfOwned("Get Your Original Drakath's Armor");
@@ -20474,29 +20656,35 @@ public class ArmyFarmerJoeDoAll
                 }))
             return false;
 
-        // ---- 8042: Ektorax parts, turn-in (skipped while a daily-bound item is missing), museum set ----
-        string[] awe8042 = { "Helm of Awe", "Original Drakath Armor", "Sepulchure's Original Helm", "Arch DoomKnight",
-            "Armor of Awe" };
-        if (!Hunt("8042_EKTORAX", Need8042, 8042, "ectocave", "Ektorax", "Bin Jett's Salvaged Armor Part", 50)
-            || !TurnIn("8042_TURNIN",
-                () => !Need8042() || !awe8042.All(i => Has(i)) || !Has("Bin Jett's Salvaged Armor Part", 50), () =>
-                {
-                    UnbankIfOwned(awe8042);
-                    UnbankIfOwned("Bin Jett's Salvaged Armor Part");
-                    core.EnsureAccept(8042);
-                    core.EnsureComplete(8042);
-                })
-            || !Solo("MUSEUM_SET", () => !QDone(8042) || museumSet.All(i => Has(i)), () =>
-                {
-                    foreach (string item in museumSet.Where(i => !Has(i)))
-                        core.BuyItem("museum", 1994, item);
-                }))
-            return false;
+        return true;
+    }
 
-        if (!AweDone())
-            core.Logger("Awescended: waiting for daily-bound items (Dage's Scroll Fragment x13 / BLoD metals). "
-                + "Skipping for today; a later run continues it.");
-        return !Bot.ShouldExit;
+    private void AweDoValothsCannon()
+    {
+        CoreBots core = CoreBots.Instance;
+        core.AddDrop(60685);
+        core.AddDrop("Floozer", "Rainbow Moonstone");
+        core.EnsureAccept(8043);
+        Adv.BuyItem("crashruins", 1212, "Valoth's Broken Cannon");
+        Adv.BuyItem("hyperspace", 603, "Peanut");
+        if (!AweHas("Floozer"))
+        {
+            core.EnsureAccept(7290);
+            if (!AweHas("Rainbow Moonstone"))
+            {
+                core.EnsureAccept(7291);
+                core.HuntMonster("earthstorm", "Sapphire Golem", "Chip of Sapphire");
+                core.HuntMonster("earthstorm", "Ruby Golem", "Chip of Ruby");
+                core.HuntMonster("earthstorm", "Emerald Golem", "Chip of Emerald");
+                core.HuntMonster("earthstorm", "Diamond Golem", "Chip of Diamond");
+                core.EnsureComplete(7291);
+                Bot.Wait.ForPickup("Rainbow Moonstone");
+            }
+            core.EnsureComplete(7290);
+            Bot.Wait.ForPickup("Floozer");
+        }
+        core.EnsureComplete(8043);
+        Bot.Wait.ForPickup("Valoth's Cannon of Doom");
     }
     #endregion Step 4A: Awescended (coordinated)
 
@@ -20698,228 +20886,294 @@ public class ArmyFarmerJoeDoAll
     private bool RunStep4AKingsEcho()
     {
         CoreBots core = CoreBots.Instance;
-        const string ke = "King's Echo";
-        const string crown = "King Alteon's Crown";
-        const string sword = "Royal Dragon Sword";
-        const string reforged = "Alteon's Reforged Armor";
-        const string mace = "Alden's Mace";
-        const string liberation = "Alden's Liberation Armor";
-        const string lynariaArmor = "Champion Lynaria Armor";
-        const string valenArmor = "Valen's Knightly Armor";
 
-        bool HasKE() => core.CheckInventory(ke, 1, toInv: false);
-        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
-        bool KEDone() => HasKE() || core.isCompletedBefore(10439, log: false);
-        bool Need(string item) => !KEDone() && !Has(item);
-        bool NeedLiberation() => Need(reforged) && !Has(liberation);
-        bool NeedLynariaArmor() => NeedLiberation() && !Has(lynariaArmor);
-        bool NeedValenArmor() => NeedLiberation() && !Has(valenArmor);
-        int N(bool need, int quant) => need ? quant : 0;
+        if (Army.AllPlayersSatisfy("STEP4A_KE_ALL_HAVE", HasKingsEcho))
+            return RankUpClassTogether("STEP4A_KE_RANK_10", KEClass);
 
-        int GemShardsNeeded() => N(NeedLiberation(), 80) + N(NeedLynariaArmor(), 80);
-        int OrnamentsNeeded() => N(NeedLiberation(), 60) + N(NeedValenArmor(), 60);
-        long GoldNeeded() =>
-            Math.Max(0, N(NeedLiberation(), 20) + N(NeedLynariaArmor(), 8) + N(NeedValenArmor(), 8)
-                    - OwnedQuantity("Gold Voucher 100k")) * 100_000L
-            + Math.Max(0, N(Need(reforged), 100) - OwnedQuantity("Gold Voucher 500k")) * 500_000L;
+        if (
+            !RunKELevelAndReputations()
+            || !RunKELynariaStory()
+            || !RunKELiberationMaterials()
+            || !RunKECrown()
+            || !RunKESword()
+            || !RunKEGoldAndMerges()
+            || !RunKEReforgedArmor()
+        )
+            return false;
 
-        if (Army.AllPlayersSatisfy("STEP4A_KE_ALL_HAVE", HasKE))
-            return RankUpClassTogether("STEP4A_KE_RANK_10", ke);
+        // ---- 10438 Familial Blessing, 10439 Echo of the King, buy the class ----
+        if (!KETurnIn("FINAL", HasKingsEcho, () =>
+            {
+                if (!core.isCompletedBefore(10439, log: false))
+                {
+                    UnbankIfOwned(KECrown, KESword, KEReforgedArmor, KEMace);
+                    core.EnsureAccept(10438);
+                    core.GetMapItem(15048, 1, "terminatemple");
+                    core.EnsureComplete(10438);
+                    core.ChainComplete(10439);
+                }
+                core.BuyItem("TerminaTemple", 2630, 95742);
+            }))
+            return false;
 
-        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP4A_KE_{step}", done, work);
-        bool QuestFarm(
-            string key,
-            string map,
-            Func<int> needed,
-            string material,
-            int questId,
-            int legendId,
-            Action round
-        ) =>
-            RunArmyQuestFarm($"STEP4A_KE_{key}", map, () => needed() > 0, material, needed(), questId, legendId, round);
-        // Quest item hunt (non-temp, like the official). Boss by default; cell/pad for KillMonster rooms.
-        bool Hunt(string key, Func<bool> enabled, int questId, string map, string monster, string item, int quant,
-            ClassType role = ClassType.Boss, string? cell = null, string? pad = null,
-            Action<CoreBots>? before = null) =>
-            RunCoordinatedHuntStep($"STEP4A_KE_{key}", questId, map, monster, item, quant, isTemp: false, role: role,
-                cell: cell, pad: pad, beforeHunt: before, isEnabled: enabled);
-        bool TurnIn(string key, Func<bool> done, Action work) =>
-            RunCoordinatedTurnInStep($"STEP4A_KE_{key}", done, done, work);
+        return RankUpClassTogether("STEP4A_KE_RANK_10", KEClass);
+    }
 
-        const ClassType F = ClassType.Farm;
-        const ClassType S = ClassType.Solo;
-        const ClassType B = ClassType.Boss;
-        (int, int)[] Items(params int[] ids) => ids.Select(id => (id, 1)).ToArray();
+    private const string KEClass = "King's Echo";
+    private const string KECrown = "King Alteon's Crown";
+    private const string KESword = "Royal Dragon Sword";
+    private const string KEReforgedArmor = "Alteon's Reforged Armor";
+    private const string KEMace = "Alden's Mace";
+    private const string KELiberationArmor = "Alden's Liberation Armor";
+    private const string KELynariaArmor = "Champion Lynaria Armor";
+    private const string KEValenArmor = "Valen's Knightly Armor";
 
+    private const string KEGrove = "bocklingrove";
+    private const string KECastle = "bocklincastle";
+    private const string KESanctum = "bocklinsanctum";
+
+    private bool HasKingsEcho() => CoreBots.Instance.CheckInventory(KEClass, 1, toInv: false);
+
+    private bool KEHas(string item, int quant = 1) => CoreBots.Instance.CheckInventory(item, quant, toInv: false);
+
+    private bool KEDone() => HasKingsEcho() || CoreBots.Instance.isCompletedBefore(10439, log: false);
+
+    private bool KENeed(string item) => !KEDone() && !KEHas(item);
+
+    private bool KENeedLiberation() => KENeed(KEReforgedArmor) && !KEHas(KELiberationArmor);
+
+    private bool KENeedLynariaArmor() => KENeedLiberation() && !KEHas(KELynariaArmor);
+
+    private bool KENeedValenArmor() => KENeedLiberation() && !KEHas(KEValenArmor);
+
+    private int KEQuant(bool need, int quant) => need ? quant : 0;
+
+    private int KEGemShardsNeeded() => KEQuant(KENeedLiberation(), 80) + KEQuant(KENeedLynariaArmor(), 80);
+
+    private int KEOrnamentsNeeded() => KEQuant(KENeedLiberation(), 60) + KEQuant(KENeedValenArmor(), 60);
+
+    private long KEGoldNeeded() =>
+        Math.Max(0, KEQuant(KENeedLiberation(), 20) + KEQuant(KENeedLynariaArmor(), 8) + KEQuant(KENeedValenArmor(), 8)
+                - OwnedQuantity("Gold Voucher 100k")) * 100_000L
+        + Math.Max(0, KEQuant(KENeed(KEReforgedArmor), 100) - OwnedQuantity("Gold Voucher 500k")) * 500_000L;
+
+    private bool KESolo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP4A_KE_{step}", done, work);
+
+    private bool KEQuestFarm(
+        string key,
+        string map,
+        Func<int> needed,
+        string material,
+        int questId,
+        int legendId,
+        Action round
+    ) =>
+        RunArmyQuestFarm($"STEP4A_KE_{key}", map, () => needed() > 0, material, needed(), questId, legendId, round);
+
+    // Quest item hunt (non-temp, like the official). Boss by default; cell/pad for KillMonster rooms.
+    private bool KEHunt(string key, Func<bool> enabled, int questId, string map, string monster, string item, int quant,
+        ClassType role = ClassType.Boss, string? cell = null, string? pad = null,
+        Action<CoreBots>? before = null) =>
+        RunCoordinatedHuntStep($"STEP4A_KE_{key}", questId, map, monster, item, quant, isTemp: false, role: role,
+            cell: cell, pad: pad, beforeHunt: before, isEnabled: enabled);
+
+    private bool KETurnIn(string key, Func<bool> done, Action work) =>
+        RunCoordinatedTurnInStep($"STEP4A_KE_{key}", done, done, work);
+
+    private bool KELynaria(string zone, params CoordinatedStoryStep[] steps) =>
+        RunCoordinatedStoryChain($"STEP4A_KE_LYNARIA_{zone}", steps, isEnabled: KENeedLiberation);
+
+    private bool RunKELevelAndReputations()
+    {
         // ---- Level, reputations ----
-        if (!Solo("LEVEL_80", () => KEDone() || Bot.Player.Level >= 80, () =>
+        if (!KESolo("LEVEL_80", () => KEDone() || Bot.Player.Level >= 80, () =>
             {
                 EnsureBestStaticBoostGearEquipped(BoostObjective.Exp);
                 SetClass(ClassType.Farm);
                 Farm.Experience(80);
                 EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
             })
-            || !Solo("GOOD_REP", () => KEDone() || Farm.FactionRank("Good") >= 10, () =>
+            || !KESolo("GOOD_REP", () => KEDone() || Farm.FactionRank("Good") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
                 Farm.GoodREP(10);
             })
-            || !Solo("SWORDHAVEN_REP", () => KEDone() || Farm.FactionRank("Swordhaven") >= 10, () =>
+            || !KESolo("SWORDHAVEN_REP", () => KEDone() || Farm.FactionRank("Swordhaven") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
                 Farm.SwordhavenREP();
             }))
             return false;
 
+        return true;
+    }
+
+    private bool RunKELynariaStory()
+    {
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+        const ClassType B = ClassType.Boss;
+
         // ---- Lynaria story (CoreLynaria.DoAll; its last quest makes King Alteon's Armor Fragment drop) ----
-        bool Lynaria(string zone, params CoordinatedStoryStep[] steps) =>
-            RunCoordinatedStoryChain($"STEP4A_KE_LYNARIA_{zone}", steps, isEnabled: NeedLiberation);
-        const string grove = "bocklingrove", castle = "bocklincastle", sanctum = "bocklinsanctum";
-        if (!(Lynaria("GROVE",
-                StoryHunt(10230, grove, F, Items(14429), ("Wolf", "Playfight with Wolves", 12)),
-                StoryQuestHunt(10231, grove, "Spider"),
-                StoryQuestHunt(10232, grove, "Sp-Eye"),
-                StoryMapItems(10233, grove, 14430, 14431),
-                StoryQuestHunt(10234, grove, "Garde Grif"),
-                StoryQuestHunt(10235, grove, "Undead Garde"),
-                StoryQuestHunt(10236, grove, "Garde Wraith"),
-                StoryMapItemSet(10237, grove, (14432, 1), (14433, 5)),
+        if (!(KELynaria("GROVE",
+                StoryHunt(10230, KEGrove, F, StoryItems(14429), ("Wolf", "Playfight with Wolves", 12)),
+                StoryQuestHunt(10231, KEGrove, "Spider"),
+                StoryQuestHunt(10232, KEGrove, "Sp-Eye"),
+                StoryMapItems(10233, KEGrove, 14430, 14431),
+                StoryQuestHunt(10234, KEGrove, "Garde Grif"),
+                StoryQuestHunt(10235, KEGrove, "Undead Garde"),
+                StoryQuestHunt(10236, KEGrove, "Garde Wraith"),
+                StoryMapItemSet(10237, KEGrove, (14432, 1), (14433, 5)),
                 StoryHunt(
                     10238,
-                    grove,
+                    KEGrove,
                     F,
                     null,
                     ("Garde Wraith", "Wraith's Loyalty", 9),
                     ("Undead Garde", "Undead Vaughn", 6)
                 ),
-                StoryQuestHunt(10239, grove, "Elder Necromancer", B))
-            && Lynaria("CASTLE",
-                StoryHunt(10243, castle, F, Items(14446), ("Undead Garde", "Undead Sigils", 9)),
-                StoryQuestHunt(10244, castle, "Garde Wraith"),
-                StoryMapItems(10245, castle, 14451, 14447),
+                StoryQuestHunt(10239, KEGrove, "Elder Necromancer", B))
+            && KELynaria("CASTLE",
+                StoryHunt(10243, KECastle, F, StoryItems(14446), ("Undead Garde", "Undead Sigils", 9)),
+                StoryQuestHunt(10244, KECastle, "Garde Wraith"),
+                StoryMapItems(10245, KECastle, 14451, 14447),
                 StoryHunt(
                     10246,
-                    castle,
+                    KECastle,
                     F,
                     null,
                     ("Undead Garde", "Undead Marrow", 6),
                     ("Garde Wraith", "Wraith Cleared", 9)
                 ),
-                StoryQuestHunt(10247, castle, "Warped Revenant"),
-                StoryHunt(10248, castle, F, Items(14448), ("Forsaken Necromancer", "Necromancer's Broken Soul", 1)),
-                StoryMapItem(10249, castle, 14449, 6),
-                StoryHunt(10250, castle, F, Items(14450), ("Faceless Ritualist", "White Hood", 12)),
+                StoryQuestHunt(10247, KECastle, "Warped Revenant"),
+                StoryHunt(10248, KECastle, F, StoryItems(14448), ("Forsaken Necromancer", "Necromancer's Broken Soul", 1)),
+                StoryMapItem(10249, KECastle, 14449, 6),
+                StoryHunt(10250, KECastle, F, StoryItems(14450), ("Faceless Ritualist", "White Hood", 12)),
                 StoryHunt(
                     10251,
-                    castle,
+                    KECastle,
                     F,
                     null,
                     ("Warped Revenant", "Warped Condensation", 9),
                     ("Faceless Ritualist", "Duke's Crest", 6)
                 ),
-                StoryQuestHunt(10252, castle, "Headless Knight", B))
-            && Lynaria("SANCTUM",
-                StoryQuestHunt(10256, sanctum, "Warped Revenant"),
-                StoryQuestHunt(10257, sanctum, "Faceless Ritualist"),
-                StoryMapItem(10258, sanctum, 14478, 6),
+                StoryQuestHunt(10252, KECastle, "Headless Knight", B))
+            && KELynaria("SANCTUM",
+                StoryQuestHunt(10256, KESanctum, "Warped Revenant"),
+                StoryQuestHunt(10257, KESanctum, "Faceless Ritualist"),
+                StoryMapItem(10258, KESanctum, 14478, 6),
                 StoryHunt(
                     10259,
-                    sanctum,
+                    KESanctum,
                     F,
                     null,
                     ("Faceless Ritualist", "Ritualist's Gold Rose", 6),
                     ("Warped Revenant", "Revenant Appeased", 9)
                 ),
-                StoryHunt(10260, sanctum, S, Items(14479), ("Tarnished Scion", "Scion's Crest", 1)),
-                StoryHunt(10261, sanctum, F, Items(14480), ("Ghostly Servant", "Ghost Appeased", 15)),
-                StoryQuestHunt(10262, sanctum, "Headless Rider"),
-                StoryMapItems(10263, sanctum, 14481, 14482),
+                StoryHunt(10260, KESanctum, S, StoryItems(14479), ("Tarnished Scion", "Scion's Crest", 1)),
+                StoryHunt(10261, KESanctum, F, StoryItems(14480), ("Ghostly Servant", "Ghost Appeased", 15)),
+                StoryQuestHunt(10262, KESanctum, "Headless Rider"),
+                StoryMapItems(10263, KESanctum, 14481, 14482),
                 StoryHunt(
                     10264,
-                    sanctum,
+                    KESanctum,
                     S,
                     null,
                     ("Ghostly Servant", "Servant's Herb", 12),
                     ("Headless Rider", "Rider's Fleur", 6)
                 ),
-                StoryQuestHunt(10265, sanctum, "Thronekeeper", B))))
+                StoryQuestHunt(10265, KESanctum, "Thronekeeper", B))))
             return false;
 
+        return true;
+    }
+
+    private bool RunKELiberationMaterials()
+    {
+        CoreBots core = CoreBots.Instance;
+
         // ---- Alden's Liberation Armor materials ----
-        bool ok =
+        return
             // Enthralling Gem Shard (10240/10242, 1-3 / 2-6): Liberation 80 + Champion Lynaria Armor 80.
-            QuestFarm("ENTHRALLING_GEM_SHARD", grove, GemShardsNeeded, "Enthralling Gem Shard", 10240, 10242, () =>
+            KEQuestFarm("ENTHRALLING_GEM_SHARD", KEGrove, KEGemShardsNeeded, "Enthralling Gem Shard", 10240, 10242, () =>
             {
                 SetClass(ClassType.Farm);
-                core.HuntMonster(grove, "Undead Garde", "Undead's Flag", 9, log: false);
-                core.HuntMonster(grove, "Garde Wraith", "Wraith's Scream", 6, log: false);
+                core.HuntMonster(KEGrove, "Undead Garde", "Undead's Flag", 9, log: false);
+                core.HuntMonster(KEGrove, "Garde Wraith", "Wraith's Scream", 6, log: false);
                 SetClass(ClassType.Boss);
-                core.HuntMonster(grove, "Elder Necromancer", "Necromancer's Coin", log: false);
+                core.HuntMonster(KEGrove, "Elder Necromancer", "Necromancer's Coin", log: false);
             })
             // Bocklin Ornament (10253/10255, 1-4 / 2-8): Liberation 60 + Valen's Knightly Armor 60.
-            && QuestFarm("BOCKLIN_ORNAMENT", castle, OrnamentsNeeded, "Bocklin Ornament", 10253, 10255, () =>
+            && KEQuestFarm("BOCKLIN_ORNAMENT", KECastle, KEOrnamentsNeeded, "Bocklin Ornament", 10253, 10255, () =>
             {
                 SetClass(ClassType.Farm);
-                core.HuntMonster(castle, "Warped Revenant", "Twisted Arms", 50, log: false);
-                core.HuntMonster(castle, "Faceless Ritualist", "Wreath of Aster", 25, log: false);
+                core.HuntMonster(KECastle, "Warped Revenant", "Twisted Arms", 50, log: false);
+                core.HuntMonster(KECastle, "Faceless Ritualist", "Wreath of Aster", 25, log: false);
                 SetClass(ClassType.Boss);
-                core.HuntMonster(castle, "Headless Knight", "Golden Anjou", log: false);
+                core.HuntMonster(KECastle, "Headless Knight", "Golden Anjou", log: false);
             })
             // Thronekeeper's Rune (10266/10267, 1 / 2).
-            && QuestFarm(
+            && KEQuestFarm(
                 "THRONEKEEPERS_RUNE",
-                sanctum,
-                () => N(NeedLiberation(), 100),
+                KESanctum,
+                () => KEQuant(KENeedLiberation(), 100),
                 "Thronekeeper's Rune",
                 10266,
                 10267,
                 () =>
                 {
                     SetClass(ClassType.Boss);
-                    core.HuntMonster(sanctum, "Thronekeeper", "Black Armorial Fleur", log: false);
+                    core.HuntMonster(KESanctum, "Thronekeeper", "Black Armorial Fleur", log: false);
                 }
             )
-            && Hunt(
+            && KEHunt(
                 "KING_ALTEON_FRAGMENT",
-                NeedLiberation,
+                KENeedLiberation,
                 0,
                 "alteonfight",
                 "King Alteon",
                 "King Alteon's Armor Fragment",
                 20
             )
-            && Hunt(
+            && KEHunt(
                 "VICTORIOUS_GOLDEN_SCALE",
-                NeedLynariaArmor,
+                KENeedLynariaArmor,
                 0,
                 "darkplane",
                 "Victorious",
                 "Victorious' Golden Scale",
                 1
             )
-            && Hunt("DETHRIX_MONSTER_BLOOD", NeedValenArmor, 0, "ebondungeon", "Dethrix", "Monster Blood", 1);
-        if (!ok)
-            return false;
+            && KEHunt("DETHRIX_MONSTER_BLOOD", KENeedValenArmor, 0, "ebondungeon", "Dethrix", "Monster Blood", 1);
+    }
+
+    private bool RunKECrown()
+    {
+        CoreBots core = CoreBots.Instance;
 
         // ---- 10440 Purify The Crown (Queen of Monsters needs 8361 updated, as the official) ----
-        Func<bool> needCrown = () => Need(crown);
-        ok = Hunt("CALCIFIED_TEAR", needCrown, 10440, "transformation", "Queen of Monsters", "Calcified Tear", 60,
+        Func<bool> needCrown = () => KENeed(KECrown);
+        return KEHunt("CALCIFIED_TEAR", needCrown, 10440, "transformation", "Queen of Monsters", "Calcified Tear", 60,
                 before: c => { if (!c.isCompletedBefore(8361, log: false)) Bot.Quests.UpdateQuest(8361); })
-            && Hunt("WHISPERS_OF_CHAOS", needCrown, 10440, "dreadhaven", "Slugwrath", "Whispers of Chaos", 40)
-            && Hunt("TRACE_OF_CHAOS", needCrown, 10440, "ultradrakath", "Champion of Chaos", "Trace of Chaos", 13)
-            && TurnIn("10440_TURNIN", () => !Need(crown), () =>
+            && KEHunt("WHISPERS_OF_CHAOS", needCrown, 10440, "dreadhaven", "Slugwrath", "Whispers of Chaos", 40)
+            && KEHunt("TRACE_OF_CHAOS", needCrown, 10440, "ultradrakath", "Champion of Chaos", "Trace of Chaos", 13)
+            && KETurnIn("10440_TURNIN", () => !KENeed(KECrown), () =>
             {
                 UnbankIfOwned("Calcified Tear", "Whispers of Chaos", "Trace of Chaos");
-                core.AddDrop(crown);
+                core.AddDrop(KECrown);
                 core.EnsureAccept(10440);
                 core.EnsureComplete(10440);
-                Bot.Wait.ForPickup(crown);
+                Bot.Wait.ForPickup(KECrown);
             });
-        if (!ok)
-            return false;
+    }
+
+    private bool RunKESword()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
 
         // ---- 10442 The Path of the King (accepted from /portal, as the official) ----
-        Func<bool> needSword = () => Need(sword);
+        Func<bool> needSword = () => KENeed(KESword);
         Action<CoreBots> acceptSword = c =>
         {
             if (Bot.Quests.IsInProgress(10442))
@@ -20927,7 +21181,7 @@ public class ArmyFarmerJoeDoAll
             c.Join("portal");
             c.EnsureAccept(10442);
         };
-        ok = Hunt(
+        return KEHunt(
             "ENDURED_AGAINST_CHAOS",
             needSword,
             0,
@@ -20942,7 +21196,7 @@ public class ArmyFarmerJoeDoAll
         )
             // Official: Sepulchure in /falcontower (1-player map, locked behind Core13LoC.Extra). Wiki: ULTRA
             // Sepulchure drops it too, in an 8-player room with no story, so the Army fights together.
-            && Hunt(
+            && KEHunt(
                 "ENDURED_FALLEN_FRIEND",
                 needSword,
                 0,
@@ -20952,7 +21206,7 @@ public class ArmyFarmerJoeDoAll
                 100,
                 before: acceptSword
             )
-            && Hunt(
+            && KEHunt(
                 "ENDURED_GREAT_DRAGON",
                 needSword,
                 0,
@@ -20964,7 +21218,7 @@ public class ArmyFarmerJoeDoAll
             )
             // Members fight Graveclaw in /shattersword, others Destructive Defiler in /infernalarena (1-player):
             // one step per map so every account takes the same map-cap barrier.
-            && Hunt(
+            && KEHunt(
                 "ENDURED_DEFILER_MEMBER",
                 () => needSword() && core.IsMember,
                 0,
@@ -20974,7 +21228,7 @@ public class ArmyFarmerJoeDoAll
                 100,
                 before: acceptSword
             )
-            && Hunt(
+            && KEHunt(
                 "ENDURED_DEFILER_FREE",
                 () => needSword() && !core.IsMember,
                 0,
@@ -20984,7 +21238,7 @@ public class ArmyFarmerJoeDoAll
                 100,
                 before: acceptSword
             )
-            && Hunt(
+            && KEHunt(
                 "ENDURED_MONSTER_KING",
                 needSword,
                 0,
@@ -20994,7 +21248,7 @@ public class ArmyFarmerJoeDoAll
                 90,
                 before: acceptSword
             )
-            && TurnIn("10442_TURNIN", () => !Need(sword), () =>
+            && KETurnIn("10442_TURNIN", () => !KENeed(KESword), () =>
             {
                 UnbankIfOwned(
                     "Endured Against Chaos",
@@ -21003,75 +21257,66 @@ public class ArmyFarmerJoeDoAll
                     "Endured Against the Defiler",
                     "Endured Against the Monster King"
                 );
-                core.AddDrop(sword);
+                core.AddDrop(KESword);
                 acceptSword(core);
                 core.EnsureComplete(10442);
-                Bot.Wait.ForPickup(sword);
+                Bot.Wait.ForPickup(KESword);
             });
-        if (!ok)
-            return false;
+    }
 
+    private bool RunKEGoldAndMerges()
+    {
         // ---- Gold (Farm.Gold, user 2026-12-01): 100 GV500k for 10441 + GV100k for the Bocklin merges ----
         if (
             !RunCoordinatedGoldStep(
                 "STEP4A_KE_GOLD",
-                (int)Math.Min(int.MaxValue, GoldNeeded()),
-                () => GoldNeeded() == 0
+                (int)Math.Min(int.MaxValue, KEGoldNeeded()),
+                () => KEGoldNeeded() == 0
             )
         )
             return false;
 
         // ---- Merges: Champion Lynaria Armor, Valen's Knightly Armor -> Alden's Liberation Armor ----
-        if (!Solo("MERGES", () => !NeedLiberation(), () =>
+        if (!KESolo("MERGES", () => !KENeedLiberation(), () =>
             {
-                if (NeedLynariaArmor())
-                    KEBocklinGroveMerge.BuyAllMerge(lynariaArmor);
-                if (NeedValenArmor())
-                    KEBocklinArmoryMerge.BuyAllMerge(valenArmor);
-                KEBocklinTreasuryMerge.BuyAllMerge(liberation);
+                if (KENeedLynariaArmor())
+                    KEBocklinGroveMerge.BuyAllMerge(KELynariaArmor);
+                if (KENeedValenArmor())
+                    KEBocklinArmoryMerge.BuyAllMerge(KEValenArmor);
+                KEBocklinTreasuryMerge.BuyAllMerge(KELiberationArmor);
             }))
             return false;
+
+        return true;
+    }
+
+    private bool RunKEReforgedArmor()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
 
         // ---- 10441 The King's Armor (accept needs Alden's Liberation Armor) ----
-        Func<bool> needArmor = () => Need(reforged);
+        Func<bool> needArmor = () => KENeed(KEReforgedArmor);
         Action<CoreBots> acceptArmor = c =>
         {
-            c.Unbank(liberation);
+            c.Unbank(KELiberationArmor);
             c.EnsureAccept(10441);
         };
-        ok = Hunt("DWARVEN_GOLD", needArmor, 0, "thelimacity", "*", "Dwarven Gold", 30, F, "r5", "Center", acceptArmor)
-            && Hunt("SKYE_GOLD", needArmor, 0, "liatarahill", "*", "Skye Gold", 50, F, "r9", "Left", acceptArmor)
-            && Hunt("ATLAS_GOLD", needArmor, 0, "atlaskingdom", "*", "Atlas Gold", 75, F, "r2", "Left", acceptArmor)
-            && Hunt("CAMLAN_GOLD", needArmor, 0, "camlan", "*", "Camlan Gold", 120, S, "r9", "Left", acceptArmor)
-            && TurnIn("10441_TURNIN", () => !Need(reforged), () =>
+        return KEHunt("DWARVEN_GOLD", needArmor, 0, "thelimacity", "*", "Dwarven Gold", 30, F, "r5", "Center", acceptArmor)
+            && KEHunt("SKYE_GOLD", needArmor, 0, "liatarahill", "*", "Skye Gold", 50, F, "r9", "Left", acceptArmor)
+            && KEHunt("ATLAS_GOLD", needArmor, 0, "atlaskingdom", "*", "Atlas Gold", 75, F, "r2", "Left", acceptArmor)
+            && KEHunt("CAMLAN_GOLD", needArmor, 0, "camlan", "*", "Camlan Gold", 120, S, "r9", "Left", acceptArmor)
+            && KETurnIn("10441_TURNIN", () => !KENeed(KEReforgedArmor), () =>
             {
-                UnbankIfOwned(liberation, "Dwarven Gold", "Skye Gold", "Atlas Gold", "Camlan Gold");
+                UnbankIfOwned(KELiberationArmor, "Dwarven Gold", "Skye Gold", "Atlas Gold", "Camlan Gold");
                 Farm.Voucher("Gold Voucher 500k", 100);
-                core.AddDrop(reforged);
+                core.AddDrop(KEReforgedArmor);
                 core.EnsureAccept(10441);
                 core.EnsureComplete(10441);
-                Bot.Wait.ForPickup(reforged);
+                Bot.Wait.ForPickup(KEReforgedArmor);
             })
-            && Solo("ALDENS_MACE", () => !Need(mace), () => core.BuyItem("castle", 2631, 96387));
-        if (!ok)
-            return false;
-
-        // ---- 10438 Familial Blessing, 10439 Echo of the King, buy the class ----
-        if (!TurnIn("FINAL", HasKE, () =>
-            {
-                if (!core.isCompletedBefore(10439, log: false))
-                {
-                    UnbankIfOwned(crown, sword, reforged, mace);
-                    core.EnsureAccept(10438);
-                    core.GetMapItem(15048, 1, "terminatemple");
-                    core.EnsureComplete(10438);
-                    core.ChainComplete(10439);
-                }
-                core.BuyItem("TerminaTemple", 2630, 95742);
-            }))
-            return false;
-
-        return RankUpClassTogether("STEP4A_KE_RANK_10", ke);
+            && KESolo("ALDENS_MACE", () => !KENeed(KEMace), () => core.BuyItem("castle", 2631, 96387));
     }
     #endregion Step 4A: King's Echo (coordinated)
     #endregion Step 4A: Level 100 Endgame Progression
@@ -21205,35 +21450,101 @@ public class ArmyFarmerJoeDoAll
         "Healer",
     };
 
+    // Order: "Farming Tierlists" tab of the Simplified classes guide (kills per minute, 30k HP mobs, with potions),
+    // same-skill variants next to their main class. The test mobs were undead (Lich War), so the classes with bonus
+    // damage to undead are left out: Paladin (S-), ArchPaladin (B), UndeadSlayer (B). Time Emperor (S+) is left out
+    // because Skua has no skill rotation for it.
     private static readonly string[] FarmClasses =
     {
-        "Legion Revenant",
-        "ArchMage",
-        "King's Echo",
-        "Arcana Invoker",
-        "Dragon of Time",
+        // SS+ (70+ kills per minute)
+        "Chrono ShadowSlayer",
+        "Chrono ShadowHunter",
         "Kathool Adept",
+        // S+
+        "Arcana Invoker",
+        "CardClasher",
+        "CardClasher Ace",
+        "King's Echo",
+        "Void Highlord",
+        "Void Highlord (IoDA)",
+        "Debris Highlord",
+        "Mythic Elemental Warrior",
+        "Legendary Elemental Warrior",
+        "Ultra Elemental Warrior",
+        "Legion Revenant",
+        // S-
+        "ArchMage",
+        "Chaos Shaper",
+        "Master of Moglins",
+        "Dark Master of Moglins",
+        // A
+        "Ultra OmniKnight",
+        "Dark Ultra OmniNight",
+        "Legion SwordMaster Assassin",
+        "Legion BladeMaster Assassin",
+        // B
+        "Dark Lord",
+        "Darkside",
+        "Immortal Dark Caster",
+        "Dark Caster",
         "Archfiend",
+        // C
         "Necrotic Chronomancer",
+        "Nechronomancer",
+        "SwordMaster Assassin",
+        "BladeMaster Assassin",
+        "Shaman",
+        // Not in the tier list, kept in their previous place
         "Abyssal Angel",
+        "Abyssal Angel's Shadow",
         "Daimon",
+        // D
+        "SwordMaster",
+        "BladeMaster",
+        "Psionic MindBreaker",
+        "Master Ranger",
+        "Ranger",
+        "Naval Commander",
+        "Heroic Naval Commander",
+        "Legendary Naval Commander",
+        "Dragon of Time",
         "Blaze Binder",
-        "Eternal Inversionist",
         "Firelord Summoner",
-        "Scarlet Sorceress",
-        "ShadowScythe General",
-        "Darkblood StormKing",
         "Chaos Slayer Berserker",
         "Chaos Slayer Mystic",
         "Chaos Slayer Cleric",
         "Chaos Slayer Thief",
+        "Chaos Champion Prime",
+        "Dark Chaos Berserker",
+        "Eternal Inversionist",
+        // E
+        "Royal BattleMage",
+        "BattleMage",
+        "BattleMage of Love",
+        "Dark BattleMage",
+        "Infinite Legion Dark Caster",
+        "Legion Evolved Dark Caster",
+        "Infinite Dark Caster",
+        "Evolved Dark Caster",
+        "MindBreaker",
+        "Timeless Dark Caster",
+        "Arcane Dark Caster",
+        "Mystical Dark Caster",
+        // Not in the tier list
+        "ShadowScythe General",
+        "Darkblood StormKing",
         "Pyromancer",
-        "Shaman",
+        "Pink Romancer",
         "Evolved Shaman",
         "Imperial Chunin",
-        "Master Ranger",
-        "Royal BattleMage",
+        "Chunin",
+        // F
+        "Frostval Barbarian",
+        "Scarlet Sorceress",
+        // Starter
         "Mage",
+        "Mage (Rare)",
+        "Sorcerer",
     };
 
     // Seat (0-based) and size of the room this account is in, using the same balanced split as rooms/helpers.
