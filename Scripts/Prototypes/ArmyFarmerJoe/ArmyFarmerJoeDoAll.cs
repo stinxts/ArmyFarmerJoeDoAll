@@ -18979,6 +18979,19 @@ public class ArmyFarmerJoeDoAll
                 UnbankIfOwned(item);
                 buy();
             });
+        // Merge whose materials drop in a 1-player map: every account fights alone, so none wears its room-seat
+        // support class, and finished accounts wait instead of trying to join.
+        bool SoloMapMerge(int card, string key, string item, Action buy, bool damageFirst = false) =>
+            RunSubgroupCooperativeObjective(1, $"STEP4A_AI_C{card}_{key}", () => !NeedCard(card) || Has(item), () =>
+            {
+                if (!NeedCard(card) || Has(item))
+                    return;
+                PrepareCombatLoadoutForArmy(ClassType.Solo, singlePlayerMap: true, damageFirst: damageFirst);
+                UnbankIfOwned(item);
+                buy();
+            },
+            (targetPlayerNumber, targetPlayerName) => Bot.Sleep(1000),
+            maxWorkAttempts: 3);
         bool QuestLoop(int card, string key, string item, int quant, int questId, string? map, Action round) =>
             Ing(card, key, item, quant, ClassType.Farm, map, () =>
             {
@@ -19214,7 +19227,7 @@ public class ArmyFarmerJoeDoAll
             && Drop(4, "LAKEN", "evilwarnul", "Laken", "King Klunk's Crown", 1)
             // Na'al: /infernalarena is a 1-player map, so story and buy stay per account, with InfernalArenaLW's
             // fights.
-            && Merge(4, "CROWNED_SKULL", "Crowned Skull of Na'al", () =>
+            && SoloMapMerge(4, "CROWNED_SKULL", "Crowned Skull of Na'al", () =>
                 {
                     if (RunInfernalArenaStoryLW())
                         Adv.BuyItem("infernalarena", 2336, "Crowned Skull of Na'al");
@@ -19223,11 +19236,13 @@ public class ArmyFarmerJoeDoAll
             && Drop(4, "LICH_EMPEROR", "warundead", "Lich Emperor", "Lich Emperor's Catalyst", 4)
             // 5 - The Hierophant's Servitude
             && Drop(5, "XAVIER_LIONFANG", "poisonforest", "Xavier Lionfang", "Divine Elixir", 55)
-            && Merge(
+            // 100 Lumin Badge from Queen of Hope in /celestialarenad (1-player): a long farm, so damage goes first.
+            && SoloMapMerge(
                 5,
                 "BLESSED_ABEZETH",
                 "Blessed Abezeth",
-                () => AICelestialChallengerMerge.BuyAllMerge("Blessed Abezeth")
+                () => AICelestialChallengerMerge.BuyAllMerge("Blessed Abezeth"),
+                damageFirst: true
             )
             && Merge(
                 5,
@@ -21110,6 +21125,11 @@ public class ArmyFarmerJoeDoAll
         .Concat(DpsClasses)
         .ToArray();
 
+    // Same maps when the target is easy and the farm is long: best DPS first, ArchPaladin as the fallback.
+    private static readonly string[] SinglePlayerMapDamageClasses = DpsClasses
+        .Concat(new[] { "ArchPaladin" })
+        .ToArray();
+
     private static readonly string[] StoneCrusherSeatClasses =
     {
         "StoneCrusher",
@@ -21250,7 +21270,7 @@ public class ArmyFarmerJoeDoAll
     private string[] GetRoleBossPool()
     {
         if (_singlePlayerMapLoadout)
-            return SinglePlayerMapClasses;
+            return _singlePlayerMapDamageFirst ? SinglePlayerMapDamageClasses : SinglePlayerMapClasses;
 
         (int seat, int roomSize) = GetRoomSeat();
         return seat switch
@@ -21295,6 +21315,7 @@ public class ArmyFarmerJoeDoAll
 
     // Set by PrepareCombatLoadoutForArmy for a Room Limit 1 target; cleared when the objective ends.
     private bool _singlePlayerMapLoadout;
+    private bool _singlePlayerMapDamageFirst;
     private string? _lastSolo;
     private string? _lastFarm;
     private int _setClassBusy;
@@ -21611,8 +21632,14 @@ public class ArmyFarmerJoeDoAll
         ApplyAndRecordSmartEnhance(className);
     }
 
-    private void PrepareCombatLoadoutForArmy(ClassType role, string? targetMap = null, bool singlePlayerMap = false)
+    private void PrepareCombatLoadoutForArmy(
+        ClassType role,
+        string? targetMap = null,
+        bool singlePlayerMap = false,
+        bool damageFirst = false
+    )
     {
+        _singlePlayerMapDamageFirst = damageFirst;
         _singlePlayerMapLoadout =
             role != ClassType.Farm && (singlePlayerMap || Army.IsSinglePlayerMap(targetMap));
         string? targetRace = role == ClassType.Boss ? DetectCurrentCellMonsterRace() : null;
