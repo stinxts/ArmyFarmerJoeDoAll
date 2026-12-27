@@ -39,6 +39,9 @@ public class CoreArmyFJ
 
     private const string ArmyProtocolVersion = "1";
     private const int ArmyPollDelay = 500;
+    // Barriers whose teammates are already close (skipping finished steps) poll faster at first.
+    private const int ArmyFastPollDelay = 100;
+    private const int ArmyFastPollSeconds = 15;
     private const int ArmyFileRetryDelay = 100;
     private static readonly string[] ArmyAliases =
     {
@@ -612,7 +615,7 @@ public class CoreArmyFJ
         {
             try
             {
-                string[] lines = File.Exists(armySyncPath) ? File.ReadAllLines(armySyncPath) : Array.Empty<string>();
+                string[] lines = ReadSyncFileShared();
                 if (
                     FindLatestArmyReset(lines) != armySessionId
                     || HasArmyStop(lines, armySessionId)
@@ -667,7 +670,7 @@ public class CoreArmyFJ
                 return false;
 
             // A teammate's FAIL or playerOne's STOP is a real stop, not a recovery side effect.
-            string[] lines = File.Exists(armySyncPath) ? File.ReadAllLines(armySyncPath) : Array.Empty<string>();
+            string[] lines = ReadSyncFileShared();
             if (FindArmyFailure(lines) != null || HasArmyStop(lines, armySessionId))
                 return false;
         }
@@ -691,7 +694,7 @@ public class CoreArmyFJ
         string[] lines;
         try
         {
-            lines = File.Exists(armySyncPath) ? File.ReadAllLines(armySyncPath) : Array.Empty<string>();
+            lines = ReadSyncFileShared();
         }
         catch
         {
@@ -1001,6 +1004,13 @@ public class CoreArmyFJ
         string? activityDescription = null
     )
     {
+        if (IsRehearsing)
+        {
+            if (isComplete())
+                return true;
+            throw new RehearsalStoppedException(objectiveName);
+        }
+
         int[]? outerRoomLayout = activeRoomLayout;
         string? outerObjectiveMap = currentObjectiveMap;
         string? outerSignalBase = currentObjectiveSignalBase;
@@ -5963,6 +5973,9 @@ public class CoreArmyFJ
 
     public bool SyncArmy(string step)
     {
+        if (IsRehearsing)
+            return true;
+
         if (!RequireArmySession())
             return false;
 
@@ -6004,6 +6017,7 @@ public class CoreArmyFJ
 
         string previousMissing = string.Empty;
         DateTime lastStaleCheck = DateTime.UtcNow;
+        DateTime waitingSince = DateTime.UtcNow;
         while (!Bot.ShouldExit && !armyTransportFailed)
         {
             string[] lines = ReadArmyLines();
@@ -6033,7 +6047,11 @@ public class CoreArmyFJ
             string missing = LogArmyNames(
                 armyPlayers.Where(player => !arrived.Contains(player))
             );
-            if (!string.Equals(missing, previousMissing, StringComparison.Ordinal))
+            // Only worth a log line when someone is really behind.
+            if (
+                (DateTime.UtcNow - waitingSince).TotalSeconds >= 2
+                && !string.Equals(missing, previousMissing, StringComparison.Ordinal)
+            )
             {
                 Core.Logger($"Waiting for Army players: {missing}.", "CoreArmyFJ");
                 previousMissing = missing;
@@ -6049,7 +6067,7 @@ public class CoreArmyFJ
                 return false;
 
             KeepIdleClientAwake();
-            Bot.Sleep(ArmyPollDelay);
+            SleepAtBarrier(waitingSince);
         }
 
         return false;
@@ -6057,6 +6075,7 @@ public class CoreArmyFJ
 
     private bool RunFollowerArmySync(string expectedStepName)
     {
+        DateTime waitingSince = DateTime.UtcNow;
         while (!Bot.ShouldExit && !armyTransportFailed)
         {
             string[] lines = ReadArmyLines();
@@ -6070,7 +6089,7 @@ public class CoreArmyFJ
                     return false;
 
                 KeepIdleClientAwake();
-                Bot.Sleep(ArmyPollDelay);
+                SleepAtBarrier(waitingSince);
                 continue;
             }
 
@@ -6103,7 +6122,7 @@ public class CoreArmyFJ
                     return false;
 
                 KeepIdleClientAwake();
-                Bot.Sleep(ArmyPollDelay);
+                SleepAtBarrier(waitingSince);
             }
         }
 
@@ -6365,7 +6384,8 @@ public class CoreArmyFJ
             }
             catch (IOException)
             {
-                Bot.Sleep(ArmyFileRetryDelay);
+                // A teammate is writing. Short random wait: a fixed one made them all collide again.
+                Bot.Sleep(Random.Shared.Next(10, 50));
             }
             catch (Exception ex)
             {
@@ -6376,15 +6396,34 @@ public class CoreArmyFJ
         return false;
     }
 
+    // File.ReadAllLines blocks teammates from appending while it reads, and each collision costs them a
+    // retry delay. Sharing write access avoids that; a last line still being written is left out.
+    private string[] ReadSyncFileShared()
+    {
+        if (!File.Exists(armySyncPath))
+            return Array.Empty<string>();
+
+        using FileStream stream = new(armySyncPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using StreamReader reader = new(stream, Encoding.UTF8);
+        string text = reader.ReadToEnd();
+        int end = text.LastIndexOf('\n');
+        return end < 0
+            ? Array.Empty<string>()
+            : text[..end].Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+    }
+
+    private void SleepAtBarrier(DateTime waitingSince) =>
+        Bot.Sleep(
+            (DateTime.UtcNow - waitingSince).TotalSeconds < ArmyFastPollSeconds ? ArmyFastPollDelay : ArmyPollDelay
+        );
+
     private string[] ReadArmyLines()
     {
         while (!Bot.ShouldExit && !armyTransportFailed)
         {
             try
             {
-                return File.Exists(armySyncPath)
-                    ? File.ReadAllLines(armySyncPath)
-                    : Array.Empty<string>();
+                return ReadSyncFileShared();
             }
             catch (IOException)
             {
@@ -6505,57 +6544,85 @@ public class CoreArmyFJ
         && !value.Contains('\n')
         && !value.Contains('\0');
 
+    // Every account answers before arriving at the barrier, so after it all of them read the same
+    // answers and take the same decision: one barrier is enough.
     public bool AllPlayersSatisfy(string objectiveName, Func<bool> localPredicate)
     {
-        if (!armySessionStarted || armyPlayers.Length == 0 || string.IsNullOrWhiteSpace(armySyncPath))
+        if (
+            IsRehearsing
+            || !armySessionStarted
+            || armyPlayers.Length == 0
+            || string.IsNullOrWhiteSpace(armySyncPath)
+        )
             return localPredicate();
 
         string safeName = NormalizeArmyRecordName(objectiveName);
         if (string.IsNullOrEmpty(safeName))
             safeName = "FLAG";
 
-        string flagPrefix = $"{armySyncPath}.{safeName}.{armySessionId}";
-        string myFlagPath = $"{flagPrefix}.p{armyPlayerIndex + 1}";
-
-        try
-        {
-            File.WriteAllText(myFlagPath, localPredicate() ? "1" : "0");
-        }
-        catch { }
+        // Step ids are sequential, so the barrier's id is known in advance.
+        if (localPredicate() && !SendArmySignal($"SIG_FLAG_{lastArmyStepId + 1}_{safeName}_YES"))
+            return false;
 
         if (!SyncArmy($"{safeName}_FLAG_READY"))
             return false;
 
-        bool allTrue = true;
-        for (int i = 1; i <= armyPlayers.Length; i++)
-        {
-            string pPath = $"{flagPrefix}.p{i}";
-            try
-            {
-                string val = File.Exists(pPath) ? File.ReadAllText(pPath).Trim() : "0";
-                if (val != "1")
-                {
-                    allTrue = false;
-                    break;
-                }
-            }
-            catch
-            {
-                allTrue = false;
-                break;
-            }
-        }
+        string yesSignal = $"SIG_FLAG_{lastArmyStepId}_{safeName}_YES";
+        string[] lines = ReadArmyLines();
+        return Enumerable.Range(1, armyPlayers.Length).All(player => HasArmySignalIn(lines, yesSignal, player));
+    }
 
-        SyncArmy($"{safeName}_FLAG_DONE");
+    // Rehearsal: runs a block of steps on this account asking each one only "are you done?". Nothing is
+    // farmed and no barrier is used; the first step that is not done ends it. The steps' own checks are
+    // reused, so a block is skipped only when every single step in it is really done.
+    // Code that acts outside a step callback must check IsRehearsing (see SetClass and the gear helpers).
+    public bool IsRehearsing { get; private set; }
 
+    private sealed class RehearsalStoppedException : Exception
+    {
+        public RehearsalStoppedException(string objectiveName)
+            : base(objectiveName) { }
+    }
+
+    private bool RehearseBlock(string blockName, Func<bool> block)
+    {
+        IsRehearsing = true;
         try
         {
-            if (File.Exists(myFlagPath))
-                File.Delete(myFlagPath);
+            return block() && !Bot.ShouldExit;
         }
-        catch { }
+        catch (RehearsalStoppedException stopped)
+        {
+            Core.Logger($"{blockName}: resuming at {DescribeObjective(stopped.Message)} on this account.", "CoreArmyFJ");
+            return false;
+        }
+        catch (Exception ex) when (!Bot.ShouldExit)
+        {
+            Core.Logger($"{blockName}: could not check if it is done ({ex.Message}); running it step by step.", "CoreArmyFJ");
+            return false;
+        }
+        finally
+        {
+            IsRehearsing = false;
+        }
+    }
 
-        return allTrue;
+    /// <summary>
+    /// Skips a whole block of steps with a single barrier when every account already finished all of it;
+    /// otherwise runs it normally.
+    /// </summary>
+    public bool RunUnlessDone(string blockName, Func<bool> block)
+    {
+        if (IsRehearsing)
+            return block();
+
+        if (AllPlayersSatisfy($"RESUME_{blockName}", () => RehearseBlock(blockName, block)))
+        {
+            Core.Logger($"{blockName}: already done on all accounts, skipping.", "CoreArmyFJ");
+            return !Bot.ShouldExit;
+        }
+
+        return !Bot.ShouldExit && block();
     }
     #endregion Army sync session (files)
 }

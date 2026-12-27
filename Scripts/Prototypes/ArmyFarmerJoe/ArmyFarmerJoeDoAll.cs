@@ -323,6 +323,7 @@ public class ArmyFarmerJoeDoAll
         _startupBracket55DailiesDone = false;
         _loOCheckedDayKey = string.Empty;
         _nsodWaitingForBarium = false;
+        _frozensoulActive = null;
         _activeSubgroupMaxPlayers = 0;
         _syncedClassType = ClassType.None;
     }
@@ -9086,6 +9087,7 @@ public class ArmyFarmerJoeDoAll
                 core.EnsureAccept(questId);
                 core.EnsureComplete(questId);
                 core.Logger($"Enhancement Unlocked: {objectivePrefix} [{questId}]");
+                _forgeEnhancePending |= IsQuestDone();
             }
         );
     }
@@ -10612,6 +10614,24 @@ public class ArmyFarmerJoeDoAll
         if (!Army.SyncArmy("STEP3A_75_START"))
             return false;
 
+        // Loaded in one batch: the done checks load a missing quest one at a time, about 1s each.
+        core.EnsureLoad(LoC13FinalQuestIds.Concat(new[] { 710, 8738, 8740, 8758, 8825, 9171 }).ToArray());
+        if (!Army.RunUnlessDone("STEP3A", RunStep3ASteps))
+            return false;
+
+        EnsureBestStaticBoostGearEquipped();
+        _syncedClassType = ClassType.None;
+        SetClass(rankUpIfNeeded: false);
+
+        if (!Army.SyncArmy("STEP3A_75_END"))
+            return false;
+
+        core.Logger("Step 3A: Level 75 Progression completed.");
+        return !Bot.ShouldExit;
+    }
+
+    private bool RunStep3ASteps()
+    {
         // 0. Level 75 + Enhance + Best Boost Gear
         if (!RunBracketLevelAndEnhance("STEP3A_LEVEL_75", 75))
             return false;
@@ -10639,21 +10659,13 @@ public class ArmyFarmerJoeDoAll
         BankQuestExtras(7156, "Lord of Order");
 
         // Phase 3B: Additional Level 75 Classes (Shaman, Northlands Monk, Frost SpiritReaver)
-        if (!RunStep3AAdditionalClasses())
+        if (!Army.RunUnlessDone("STEP3A_CLASSES", RunStep3AAdditionalClasses))
             return false;
 
         // Phase 3C: Forge Weapon Enhancements (Forge Weapon 8738 & Praxis 9171)
-        if (!RunStep3AForgeWeapons())
+        if (!Army.RunUnlessDone("STEP3A_FORGE", RunStep3AForgeWeapons))
             return false;
 
-        EnsureBestStaticBoostGearEquipped();
-        _syncedClassType = ClassType.None;
-        SetClass(rankUpIfNeeded: false);
-
-        if (!Army.SyncArmy("STEP3A_75_END"))
-            return false;
-
-        core.Logger("Step 3A: Level 75 Progression completed.");
         return !Bot.ShouldExit;
     }
 
@@ -13497,11 +13509,15 @@ public class ArmyFarmerJoeDoAll
         return true;
     }
 
+    private bool? _frozensoulActive;
+
     private bool RunStep3ANorthlandsMonk(CoreBots core)
     {
         bool HasNorthlandsMonk() => HasClassInInventory("Northlands Monk");
         bool HasRank10NorthlandsMonk() => HasRank10Class("Northlands Monk");
-        bool frozensoulActive = core.isSeasonalMapActive("frozensoul");
+        // The season check travels to the map: only when the class is missing, and once per run.
+        bool frozensoulActive =
+            !HasNorthlandsMonk() && (_frozensoulActive ??= core.isSeasonalMapActive("frozensoul"));
         bool CanFarmNorthlandsMonk() => HasNorthlandsMonk() || frozensoulActive;
 
         // Army-wide decision (a per-account flag here put accounts on different barriers).
@@ -13935,6 +13951,7 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureAccept(ForgeCapeQuest);
                     core.EnsureComplete(ForgeCapeQuest);
                     core.Logger("Enhancement Unlocked: Forge (Cape)");
+                    _forgeEnhancePending |= IsDone();
                 });
     }
 
@@ -14043,6 +14060,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     core.EnsureAccept(8738);
                     core.EnsureComplete(8738);
+                    _forgeEnhancePending |= IsForgeWeaponDone();
                 }
             )
         )
@@ -14270,6 +14288,7 @@ public class ArmyFarmerJoeDoAll
                     if (!core.CheckInventory(59465))
                         Adv.BuyItem("shadowfortress", 1968, 59465, shopItemID: 6869);
                     core.EnsureComplete(9171);
+                    _forgeEnhancePending |= IsPraxisDone();
                 }
             )
             || !RunCoordinatedSmiteForge("STEP3A_SMITE")
@@ -14409,6 +14428,22 @@ public class ArmyFarmerJoeDoAll
         if (!Army.SyncArmy("STEP3B_80_START"))
             return false;
 
+        if (!Army.RunUnlessDone("STEP3B", RunStep3BSteps))
+            return false;
+
+        EnsureBestStaticBoostGearEquipped();
+        _syncedClassType = ClassType.None;
+        SetClass(rankUpIfNeeded: false);
+
+        if (!Army.SyncArmy("STEP3B_80_END"))
+            return false;
+
+        core.Logger("Step 3B: Level 80 Progression completed.");
+        return !Bot.ShouldExit;
+    }
+
+    private bool RunStep3BSteps()
+    {
         if (!RunBracketLevelAndEnhance("STEP3B_LEVEL_80", 80))
             return false;
 
@@ -14437,14 +14472,6 @@ public class ArmyFarmerJoeDoAll
         if (!RunStep3BYamiNoRonin())
             return false;
 
-        EnsureBestStaticBoostGearEquipped();
-        _syncedClassType = ClassType.None;
-        SetClass(rankUpIfNeeded: false);
-
-        if (!Army.SyncArmy("STEP3B_80_END"))
-            return false;
-
-        core.Logger("Step 3B: Level 80 Progression completed.");
         return !Bot.ShouldExit;
     }
 
@@ -14622,15 +14649,15 @@ public class ArmyFarmerJoeDoAll
     }
 
     private bool RunStep3BDoTChain() =>
-        RunDoT7716()
-        && RunDoT7717()
-        && RunDoT7718()
-        && RunDoT7719()
-        && RunDoT7720()
-        && RunDoT7721()
-        && RunDoT7722()
-        && RunDoT7723()
-        && RunDoT7724()
+        Army.RunUnlessDone("STEP3B_DOT_7716", RunDoT7716)
+        && Army.RunUnlessDone("STEP3B_DOT_7717", RunDoT7717)
+        && Army.RunUnlessDone("STEP3B_DOT_7718", RunDoT7718)
+        && Army.RunUnlessDone("STEP3B_DOT_7719", RunDoT7719)
+        && Army.RunUnlessDone("STEP3B_DOT_7720", RunDoT7720)
+        && Army.RunUnlessDone("STEP3B_DOT_7721", RunDoT7721)
+        && Army.RunUnlessDone("STEP3B_DOT_7722", RunDoT7722)
+        && Army.RunUnlessDone("STEP3B_DOT_7723", RunDoT7723)
+        && Army.RunUnlessDone("STEP3B_DOT_7724", RunDoT7724)
         && !Bot.ShouldExit;
 
     // 7716 Acquiring Ancient Secrets
@@ -16139,6 +16166,24 @@ public class ArmyFarmerJoeDoAll
         if (!Army.SyncArmy("STEP3C_90_START"))
             return false;
 
+        // Loaded in one batch: the done checks load a missing quest one at a time, about 1s each.
+        core.EnsureLoad(8743, 8744, 8745, 8758, 8822, 8823);
+        if (!Army.RunUnlessDone("STEP3C", RunStep3CSteps))
+            return false;
+
+        EnsureBestStaticBoostGearEquipped();
+        _syncedClassType = ClassType.None;
+        SetClass(rankUpIfNeeded: false);
+
+        if (!Army.SyncArmy("STEP3C_90_END"))
+            return false;
+
+        core.Logger("Step 3C: Level 90 Progression completed.");
+        return !Bot.ShouldExit;
+    }
+
+    private bool RunStep3CSteps()
+    {
         if (!RunBracketLevelAndEnhance("STEP3C_LEVEL_90", 90))
             return false;
 
@@ -16159,7 +16204,7 @@ public class ArmyFarmerJoeDoAll
         if (!RunStep3CVerusDoomKnight())
             return false;
 
-        if (!RunStep3CForgeCapes())
+        if (!Army.RunUnlessDone("STEP3C_FORGE_CAPES", RunStep3CForgeCapes))
             return false;
 
         if (!RunStep3CScionOfFlames())
@@ -16171,14 +16216,6 @@ public class ArmyFarmerJoeDoAll
         if (!RunStep3CKathoolAdept())
             return false;
 
-        EnsureBestStaticBoostGearEquipped();
-        _syncedClassType = ClassType.None;
-        SetClass(rankUpIfNeeded: false);
-
-        if (!Army.SyncArmy("STEP3C_90_END"))
-            return false;
-
-        core.Logger("Step 3C: Level 90 Progression completed.");
         return !Bot.ShouldExit;
     }
 
@@ -16196,19 +16233,21 @@ public class ArmyFarmerJoeDoAll
         // YulgarAria 509 (9274), Midnight..SeaVoice 511 (9351), Balemorale..Loughshine 556 (9764),
         // NaoiseGrave..ColdThunder 557 (9851), Thelima..Aiwass 609 (10384), Albedo..RubedoPeak 616 (10714),
         // Forge Citrinitas 638 (10734).
+        int[] finalQuests = { 8868, 9125, 9268, 9274, 9351, 9764, 9851, 10384, 10714, 10734 };
+        if (AORNeeded())
+            CoreBots.Instance.EnsureLoad(finalQuests);
         if (
             Army.AllPlayersSatisfy(
                 "STEP3C_AOR_ALL_DONE",
-                () => !AORNeeded()
-                    || new[] { 8868, 9125, 9268, 9274, 9351, 9764, 9851, 10384, 10714, 10734 }.All(IsStoryQuestDone)
+                () => !AORNeeded() || finalQuests.All(IsStoryQuestDone)
             )
         )
             return !Bot.ShouldExit;
 
-        return RunAORShadowsOfWar()
-            && RunAORSeaZones()
-            && RunAORSkyeArc()
-            && RunAORAlchemyArc();
+        return Army.RunUnlessDone("STEP3C_AOR_SHADOWS", RunAORShadowsOfWar)
+            && Army.RunUnlessDone("STEP3C_AOR_SEA", RunAORSeaZones)
+            && Army.RunUnlessDone("STEP3C_AOR_SKYE", RunAORSkyeArc)
+            && Army.RunUnlessDone("STEP3C_AOR_ALCHEMY", RunAORAlchemyArc);
     }
 
     private bool AORNeeded() =>
@@ -18650,10 +18689,10 @@ public class ArmyFarmerJoeDoAll
         if (!RunStep4AArcanaInvoker())
             return false;
 
-        if (!RunStep4AValiance())
+        if (!Army.RunUnlessDone("STEP4A_VALIANCE", RunStep4AValiance))
             return false;
 
-        if (!RunStep4ARavenousAndInfernalArchFiend())
+        if (!Army.RunUnlessDone("STEP4A_RAVENOUS", RunStep4ARavenousAndInfernalArchFiend))
             return false;
 
         if (!RunStep4AHollowbornReapersScythe())
@@ -18662,7 +18701,7 @@ public class ArmyFarmerJoeDoAll
         if (!RunStep4AAwescended())
             return false;
 
-        if (!RunStep4AElysium())
+        if (!Army.RunUnlessDone("STEP4A_ELYSIUM", RunStep4AElysium))
             return false;
 
         if (!RunStep4AKingsEcho())
@@ -18955,14 +18994,21 @@ public class ArmyFarmerJoeDoAll
         if (Army.AllPlayersSatisfy("STEP4A_AI_ALL_HAVE", HasArcanaInvoker))
             return RankUpClassTogether("STEP4A_AI_RANK_10", AIClass);
 
+        // Loaded in one batch for the done checks below (one at a time they take about 1s each).
+        if (AINeedAny())
+            CoreBots.Instance.EnsureLoad(
+                9693, 9694, 9695, 9696, 9697, 8733, 9427, 9443, 9920, 9943, 9964, 3313, 9251, 6342, 6353, 6408, 6592,
+                9531, 7698, 7699, 7710, 7711, 7736, 7737, 7766, 7767, 7768
+            );
+
         // Stories already run in this pass (see AIStoryStep).
         HashSet<string> storiesRun = new();
         if (
-            !RunAIStoriesAndFool(storiesRun)
-            || !RunAICards1To5(storiesRun)
-            || !RunAICards6To11()
-            || !RunAICards12To16(storiesRun)
-            || !RunAICards17To21()
+            !Army.RunUnlessDone("STEP4A_AI_STORIES", () => RunAIStoriesAndFool(storiesRun))
+            || !Army.RunUnlessDone("STEP4A_AI_CARDS_1_TO_5", () => RunAICards1To5(storiesRun))
+            || !Army.RunUnlessDone("STEP4A_AI_CARDS_6_TO_11", RunAICards6To11)
+            || !Army.RunUnlessDone("STEP4A_AI_CARDS_12_TO_16", () => RunAICards12To16(storiesRun))
+            || !Army.RunUnlessDone("STEP4A_AI_CARDS_17_TO_21", RunAICards17To21)
         )
             return false;
 
@@ -18989,9 +19035,10 @@ public class ArmyFarmerJoeDoAll
             work();
         });
 
-    // Stories: official method once per run (their own done checks make a rerun cheap).
-    private bool AIStoryStep(HashSet<string> storiesRun, string step, int lastQuest, Func<bool> needed, Action story) =>
-        AISolo(step, () => !needed() || (lastQuest > 0 && AIQDone(lastQuest)) || storiesRun.Contains(step), () =>
+    // Stories: official method once per run. lastQuests are the quests the official method itself checks to
+    // return early: with all of them done a restart skips the story instead of changing class and running it again.
+    private bool AIStoryStep(HashSet<string> storiesRun, string step, int[] lastQuests, Func<bool> needed, Action story) =>
+        AISolo(step, () => !needed() || storiesRun.Contains(step) || lastQuests.All(AIQDone), () =>
         {
             storiesRun.Add(step);
             story();
@@ -19079,11 +19126,11 @@ public class ArmyFarmerJoeDoAll
         const ClassType F = ClassType.Farm;
 
         // ---- Prerequisite stories (official methods, helpers follow) ----
-        if (!AIStoryStep(storiesRun, "STORY_DARKON_THE_WORLD", 8733, AINeedAny, () => AIAstravia.TheWorld())
-            || !AIStoryStep(storiesRun, "STORY_SHADOW_OF_DOOM", 0, AINeedAny, () => AIShadowofDoom.DoAll())
-            || !AIStoryStep(storiesRun, "STORY_FABLE_FOREST", 3313, AINeedAny, () => AIFableForest.StoryLine())
-            || !AIStoryStep(storiesRun, "STORY_SUNLIGHT_ZONE", 0, AINeedAny, () => AOR.SunlightZone())
-            || !AIStoryStep(storiesRun, "STORY_SEPULCHURE_SAGA", 0, AINeedAny, () => AISepulchureSaga.CompleteSS()))
+        if (!AIStoryStep(storiesRun, "STORY_DARKON_THE_WORLD", new[] { 8733 }, AINeedAny, () => AIAstravia.TheWorld())
+            || !AIStoryStep(storiesRun, "STORY_SHADOW_OF_DOOM", new[] { 9427, 9443, 9920, 9943, 9964 }, AINeedAny, () => AIShadowofDoom.DoAll())
+            || !AIStoryStep(storiesRun, "STORY_FABLE_FOREST", new[] { 3313 }, AINeedAny, () => AIFableForest.StoryLine())
+            || !AIStoryStep(storiesRun, "STORY_SUNLIGHT_ZONE", new[] { 9251 }, AINeedAny, () => AOR.SunlightZone())
+            || !AIStoryStep(storiesRun, "STORY_SEPULCHURE_SAGA", new[] { 6342, 6353, 6408, 6592 }, AINeedAny, () => AISepulchureSaga.CompleteSS()))
             return false;
 
         // ---- 0: dropped in /oaklore during 9693 ----
@@ -19299,7 +19346,7 @@ public class ArmyFarmerJoeDoAll
             && AIDrop(14, "AZKORATH", "infernalspire", "Azkorath", "Azkorath's Wing", 14)
             // 15 - Devilish Temptation
             && AIDrop(15, "DAGE_THE_LICH", "fiendpast", "Dage the Lich", "Fiendish Outlaw", 1)
-            && AIStoryStep(storiesRun, "STORY_VOID_REFUGE", 9531, () => AINeedCard(15), () => AIVoidRefuge.Storyline())
+            && AIStoryStep(storiesRun, "STORY_VOID_REFUGE", new[] { 9531 }, () => AINeedCard(15), () => AIVoidRefuge.Storyline())
             && AIQuestLoop(15, "FIENDISH_REMAINS", "Fiendish Remains", 50, 9532, "voidrefuge", () =>
                 {
                     core.HuntMonster("voidrefuge", "Paladin Ascendant", "Sussurating Helm", 3, log: false);
@@ -19436,7 +19483,7 @@ public class ArmyFarmerJoeDoAll
             );
 
         return
-            AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNABEACH", 7698, NeedEmpress, () =>
+            AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNABEACH", new[] { 7698 }, NeedEmpress, () =>
                 {
                     AISoW.ShadowWar();
                     AISoC.DualPlane();
@@ -19466,7 +19513,7 @@ public class ArmyFarmerJoeDoAll
                     }
                 })
             && SoCBoss(7699, "lagunabeach", "Heart of Chaos", () => Story.KillQuest(7699, "lagunabeach", "Heart of Chaos"))
-            && AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNA", 7710, NeedEmpress, () =>
+            && AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNA", new[] { 7710 }, NeedEmpress, () =>
                 {
                     Story.KillQuest(7700, "lagunabeach", "Flying Fisheye");
                     // CoreSoC.Laguna up to the boss.
@@ -19493,7 +19540,7 @@ public class ArmyFarmerJoeDoAll
                     }
                 })
             && SoCBoss(7711, "laguna", "Writhing Chaos", () => Story.KillQuest(7711, "laguna", "Writhing Chaos"))
-            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTSHADOW", 7736, NeedEmpress, () =>
+            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTSHADOW", new[] { 7736 }, NeedEmpress, () =>
                 {
                     Story.KillQuest(7712, "laguna", "Chaos Roe");
                     AISoC.ShadowOff();
@@ -19511,7 +19558,7 @@ public class ArmyFarmerJoeDoAll
             && SoCBoss(7737, "brightshadow", "Gravelyn the Good",
                 () => Story.KillQuest(7737, "BrightShadow", "Gravelyn the Good", AutoCompleteQuest: false))
             // BrightShadow (7738), BrightChaos, BrightForest, BrightForestPast: no boss of the wiki list.
-            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTFOREST", 7766, NeedEmpress, () =>
+            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTFOREST", new[] { 7766 }, NeedEmpress, () =>
                 {
                     AISoC.BrightShadow();
                     AISoC.BrightChaos();
@@ -20182,13 +20229,13 @@ public class ArmyFarmerJoeDoAll
             return !Bot.ShouldExit;
 
         if (
-            !RunAweLoreQuests()
-            || !RunAweArtifactHunting8040()
-            || !RunAwe8041VadenAndZular()
-            || !RunAwe8041FortitudeHubris()
-            || !RunAwe8041FinalPartsAndTurnIn()
-            || !RunAwe8042ArmorAndHelmOfAwe()
-            || !RunAwe8042DrakathArmor()
+            !Army.RunUnlessDone("STEP4A_AWE_LORE", RunAweLoreQuests)
+            || !Army.RunUnlessDone("STEP4A_AWE_8040", RunAweArtifactHunting8040)
+            || !Army.RunUnlessDone("STEP4A_AWE_8041_VADEN_ZULAR", RunAwe8041VadenAndZular)
+            || !Army.RunUnlessDone("STEP4A_AWE_8041_FORTITUDE_HUBRIS", RunAwe8041FortitudeHubris)
+            || !Army.RunUnlessDone("STEP4A_AWE_8041_FINAL", RunAwe8041FinalPartsAndTurnIn)
+            || !Army.RunUnlessDone("STEP4A_AWE_8042_ARMOR_HELM", RunAwe8042ArmorAndHelmOfAwe)
+            || !Army.RunUnlessDone("STEP4A_AWE_8042_DRAKATH", RunAwe8042DrakathArmor)
         )
             return false;
 
@@ -20891,13 +20938,13 @@ public class ArmyFarmerJoeDoAll
             return RankUpClassTogether("STEP4A_KE_RANK_10", KEClass);
 
         if (
-            !RunKELevelAndReputations()
-            || !RunKELynariaStory()
-            || !RunKELiberationMaterials()
-            || !RunKECrown()
-            || !RunKESword()
-            || !RunKEGoldAndMerges()
-            || !RunKEReforgedArmor()
+            !Army.RunUnlessDone("STEP4A_KE_LEVEL_REP", RunKELevelAndReputations)
+            || !Army.RunUnlessDone("STEP4A_KE_LYNARIA", RunKELynariaStory)
+            || !Army.RunUnlessDone("STEP4A_KE_LIBERATION", RunKELiberationMaterials)
+            || !Army.RunUnlessDone("STEP4A_KE_CROWN", RunKECrown)
+            || !Army.RunUnlessDone("STEP4A_KE_SWORD", RunKESword)
+            || !Army.RunUnlessDone("STEP4A_KE_MERGES", RunKEGoldAndMerges)
+            || !Army.RunUnlessDone("STEP4A_KE_ARMOR", RunKEReforgedArmor)
         )
             return false;
 
@@ -21687,6 +21734,9 @@ public class ArmyFarmerJoeDoAll
 
     public void SetClass(ClassType targetType, bool rankUpIfNeeded = false)
     {
+        if (Army.IsRehearsing)
+            return;
+
         if (System.Threading.Interlocked.Exchange(ref _setClassBusy, 1) == 1)
         {
             CoreBots.Instance.Logger("SetClass is already running, skipping the overlapping call.");
@@ -21947,6 +21997,7 @@ public class ArmyFarmerJoeDoAll
         string normalizedClass = className.Trim();
         int cap = Math.Min(Bot.Player.Level, 100);
         Adv.SmartEnhance(normalizedClass);
+        _forgeEnhancePending = false;
         _lastSmartEnhancedClass = normalizedClass;
         _lastSmartEnhancedGearSignature = GetEquippedCombatGearSignature();
         _enhancedAtCapCache.Add($"{normalizedClass}:{cap}");
@@ -22033,18 +22084,24 @@ public class ArmyFarmerJoeDoAll
             Army.EnsureSkillRotationActive();
     }
 
-    // After a Forge unlock: every account re-runs SmartEnhance on the class it wears, so the newly
-    // unlocked Forge enhancements are applied (skipped when gear is preserved or auto-enhance is off).
-    private bool RunForgeEnhanceEquippedStep(string objectiveName) =>
-        RunCoordinatedTurnInStep(
+    // A Forge enhancement was unlocked in this run and the equipped gear does not have it yet. Not kept across
+    // bot restarts: a fresh start re-enhances on its first combat loadout anyway (NeedsOnDemandEnhancement).
+    private bool _forgeEnhancePending;
+
+    // After a Forge unlock: accounts that unlocked something in this run re-run SmartEnhance on the class they
+    // wear (skipped when gear is preserved or auto-enhance is off). Nothing unlocked = already done.
+    private bool RunForgeEnhanceEquippedStep(string objectiveName)
+    {
+        bool Done() => !_forgeEnhancePending || ShouldPreserveEquippedGear() || IsDisableAutoEnhanceEnabled();
+
+        return RunCoordinatedTurnInStep(
             objectiveName,
-            () => false,
-            () => true,
+            Done,
+            Done,
             () =>
             {
-                if (ShouldPreserveEquippedGear() || IsDisableAutoEnhanceEnabled())
-                    return;
-
+                // Tried once: a gear problem here must not stop the Army.
+                _forgeEnhancePending = false;
                 string? currentClass = Bot.Player.CurrentClass?.Name;
                 if (string.IsNullOrWhiteSpace(currentClass))
                     return;
@@ -22053,6 +22110,7 @@ public class ArmyFarmerJoeDoAll
                 Army.StartClassSkills(currentClass);
             }
         );
+    }
 
     private bool RunBracketLevelAndEnhance(string objectiveName, int targetLevel)
     {
@@ -22338,6 +22396,9 @@ public class ArmyFarmerJoeDoAll
 
     private void LeaveCombatRoomForEquipmentChange()
     {
+        if (Army.IsRehearsing)
+            return;
+
         try
         {
             Bot.Skills.Stop();
@@ -23017,6 +23078,9 @@ public class ArmyFarmerJoeDoAll
 
     private void EnsureBestStaticBoostGearEquipped(BoostObjective? objective = null, string? targetRace = null)
     {
+        if (Army.IsRehearsing)
+            return;
+
         if (objective.HasValue)
             _activeBoostObjective = objective.Value;
 
@@ -23546,6 +23610,9 @@ public class ArmyFarmerJoeDoAll
 
     private void BankIfPresent(params string[] itemNames)
     {
+        if (Army.IsRehearsing)
+            return;
+
         if (itemNames == null || itemNames.Length == 0 || Bot.Inventory?.Items == null)
             return;
 
@@ -23569,6 +23636,9 @@ public class ArmyFarmerJoeDoAll
 
     private void BankQuestExtras(int questId, params string[] excludeNames)
     {
+        if (Army.IsRehearsing)
+            return;
+
         string[] rewards = CoreBots.Instance.QuestRewards(questId);
         if (rewards == null || rewards.Length == 0)
             return;
@@ -23585,6 +23655,9 @@ public class ArmyFarmerJoeDoAll
 
     private void UnbankIfOwned(params string[] itemNames)
     {
+        if (Army.IsRehearsing)
+            return;
+
         if (itemNames == null || itemNames.Length == 0 || Bot.Bank?.Items == null)
             return;
 
@@ -26231,7 +26304,9 @@ public class ArmyFarmerJoeDoAll
         if (!RunLordOfOrderProgressionPass(objectivePrefix))
             return false;
 
-        _loOCheckedDayKey = dayKey;
+        // Accounts rehearse separately: only a real pass may change what the Army decides from.
+        if (!Army.IsRehearsing)
+            _loOCheckedDayKey = dayKey;
         return !Bot.ShouldExit;
     }
 
