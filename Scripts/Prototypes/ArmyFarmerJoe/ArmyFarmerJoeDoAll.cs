@@ -38,7 +38,6 @@ tags: army, farmerjoe, progression, doall, dailies, DoT, AF, YnR, VDK, VHL, Forg
 //cs_include Scripts/Other/MergeShops/ForgeMalenoMerge.cs
 //cs_include Scripts/Tools/BankAllItems.cs
 //cs_include Scripts/Other/Weapons/ChaorrupterUnlocked.cs
-//cs_include Scripts/Other/MergeShops/RemnantsofachampionMerge.cs
 //cs_include Scripts/Story/Glacera.cs
 //cs_include Scripts/Other/Classes/FrostSpiritReaver.cs
 //cs_include Scripts/Story/ShadowsOfWar/CoreSoW.cs
@@ -100,7 +99,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly BocklinArmoryMerge KEBocklinArmoryMerge = new();
     private static readonly BankAllItems BankAllCore = new();
     private static readonly ChaorrupterUnlocked ChaorrupterCore = new();
-    private static readonly RemnantsofachampionMerge ROACCore = new();
     private static readonly CoreBLOD BLoD = new();
     private static readonly CoreDarkon Darkon = new();
     private static readonly Core7DD DD = new();
@@ -16146,7 +16144,7 @@ public class ArmyFarmerJoeDoAll
     #endregion Step 3B: Yami no Ronin chain (coordinated)
     #endregion Step 3B: Level 80 Progression
 
-    #region Step 3C: Level 90 Progression (AOR story, VDK, Forge Capes, SoF, Liberta Aeterna & KA)
+    #region Step 3C: Level 90 Progression (AOR story, VDK, Forge Capes, SoF & KA)
     /// <summary>
     /// Step 3C: Level 90 Progression.
     /// - Level 90 + Enhance + Best Boost Gear
@@ -16154,13 +16152,13 @@ public class ArmyFarmerJoeDoAll
     /// - Age of Ruin story (AOR + SoW ManaCradle), needed by Scion of Flames, Kathool Adept and King's Echo
     /// - Verus DoomKnight (Rank 10 Evil + coordinated /terminatemple questline + Rank 10)
     /// - Forge Capes (Blacksmithing Rank 9 + Good Rank 10 + Absolution -> Vainglory -> Avarice -> Penitence -> Lament)
-    /// - Scion of Flames, Liberta Aeterna, Kathool Adept
+    /// - Scion of Flames, Kathool Adept
     /// </summary>
     public bool RunStep3C()
     {
         CoreBots core = CoreBots.Instance;
         core.Logger(
-            "Step 3C: Starting Level 90 Progression (AOR story, VDK, Forge Capes, SoF, Liberta Aeterna & KA)..."
+            "Step 3C: Starting Level 90 Progression (AOR story, VDK, Forge Capes, SoF & KA)..."
         );
 
         if (!Army.SyncArmy("STEP3C_90_START"))
@@ -16208,9 +16206,6 @@ public class ArmyFarmerJoeDoAll
             return false;
 
         if (!RunStep3CScionOfFlames())
-            return false;
-
-        if (!RunStep3CLibertaAeterna())
             return false;
 
         if (!RunStep3CKathoolAdept())
@@ -18219,102 +18214,8 @@ public class ArmyFarmerJoeDoAll
     }
     #endregion Step 3C: Scion of Flames (coordinated)
 
-    #region Step 3C: Liberta Aeterna
-    // Liberta Aeterna (/flameusurper shop 2711) = Blade of Rubedo + 7 Cinders of a Champion. The blades chain
-    // Maleno -> Albedo -> Citrinitas -> Rubedo, each one consuming the previous; their flame materials are the
-    // Scion of Flames quest farms, run here the same way: shared room, mob parts on Farm, boss parts on Boss.
-    // Each account alone with the Boss composition (support roles) stalled for 25+ min on the 200k flames.
-    // Cinders only come from the Kolr, Usurper of Flames ultra daily (2-player room, 1 per day): the bot cannot
-    // farm them, so Liberta is bought only by accounts that already hold 7.
-    private bool RunStep3CLibertaAeterna()
-    {
-        CoreBots core = CoreBots.Instance;
-        const string liberta = "Liberta Aeterna";
-        const string cinders = "Cinders of a Champion";
-        const string voucher = "Gold Voucher 100k";
-        const int cindersNeeded = 7;
-        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
-        bool HasLiberta() => Has(liberta);
-        bool HasCinders() => Has(cinders, cindersNeeded);
-
-        (string Blade, Action<string> Buy)[] blades =
-        {
-            ("Blade of Maleno", item => SoFMalenoMerge.BuyAllMerge(item)),
-            ("Blade of Albedo", item => SoFCarcossaMerge.BuyAllMerge(item)),
-            ("Blade of Citrinitas", item => SoFFortLumaMerge.BuyAllMerge(item)),
-            ("Blade of Rubedo", item => SoFWarwickMerge.BuyAllMerge(item)),
-        };
-        // Blades already made (the highest one owned counts the ones it consumed).
-        int BladeStage()
-        {
-            if (HasLiberta())
-                return blades.Length;
-            for (int i = blades.Length - 1; i >= 0; i--)
-                if (Has(blades[i].Blade))
-                    return i + 1;
-            return 0;
-        }
-        bool NeedBlade(int index) => BladeStage() <= index;
-        int BladesNeeded() => blades.Length - BladeStage();
-        bool BladesDone() => BladesNeeded() == 0;
-
-        int Owned(string item) =>
-            (Bot.Inventory?.Items ?? Enumerable.Empty<InventoryItem>())
-                .Concat(Bot.Bank?.Items ?? Enumerable.Empty<InventoryItem>())
-                .Where(i => string.Equals(i?.Name, item, StringComparison.OrdinalIgnoreCase))
-                .Sum(i => i.Quantity);
-        int GoldNeeded() => Math.Max(0, 3 * BladesNeeded() - Owned(voucher)) * 100_000;
-
-        if (Army.AllPlayersSatisfy("STEP3C_LIBERTA_ALL_DONE", () => HasLiberta() || (BladesDone() && !HasCinders())))
-            return true;
-
-        bool Solo(string step, Func<bool> done, Action work) => RunSoloOkStep($"STEP3C_LIBERTA_{step}", done, work);
-        const string prefix = "STEP3C_LIBERTA";
-
-        // Blade of Rubedo needs Yew Mountains 202500 rep, Liberta 302500 (rank 10).
-        if (!Solo("YEW_REP", () => HasLiberta() || Farm.FactionRank("Yew Mountains") >= 10, () =>
-            {
-                SetClass(ClassType.Farm);
-                Farm.YewMountainsREP(10);
-            }))
-            return false;
-
-        if (!FarmBlackFlameOfMaleno(prefix, () => NeedBlade(0), 25)
-            || !FarmSteelIngot(prefix, () => NeedBlade(0), 10)
-            || !FarmWhiteFlameOfAlbedo(prefix, () => NeedBlade(1), 50)
-            || !FarmAiwassDiamond(prefix, () => NeedBlade(1), 10)
-            || !FarmYellowFlameOfCitrinitas(prefix, () => NeedBlade(2), 30)
-            || !FarmRedFlameOfRubedo(prefix, () => NeedBlade(3), 30))
-            return false;
-
-        int YewEmberNeeded() => 10 * BladesNeeded();
-        if (!Solo("YEW_EMBER", () => YewEmberNeeded() == 0 || Has("Yew Ember", YewEmberNeeded()), () =>
-            {
-                SetClass(ClassType.Farm);
-                core.HuntMonster("warwickforest", "Rubedo Elemental", "Yew Ember", YewEmberNeeded(), isTemp: false);
-            }))
-            return false;
-
-        if (!RunCoordinatedGoldStep("STEP3C_LIBERTA_GOLD", (int)Math.Min(int.MaxValue, (long)GoldNeeded()),
-                () => GoldNeeded() == 0))
-            return false;
-
-        // Merges (vouchers are bought by BuyAllMerge from the gold above).
-        if (!Solo("BLADES", BladesDone, () =>
-            {
-                for (int i = BladeStage(); i < blades.Length; i++)
-                    blades[i].Buy(blades[i].Blade);
-            }))
-            return false;
-
-        if (!HasLiberta() && !HasCinders())
-            core.Logger($"Liberta Aeterna skipped: {cinders} {Owned(cinders)}/{cindersNeeded} (Kolr, Usurper of "
-                + "Flames ultra daily, not farmed by the bot). Blade of Rubedo is ready for the buy.");
-
-        return Solo("BUY", () => HasLiberta() || !HasCinders(), () => ROACCore.BuyAllMerge(liberta));
-    }
-
-    // Flame material quest farms (official merge quests), shared by Scion of Flames and Liberta Aeterna.
+    #region Step 3C: Scion of Flames materials
+    // Flame material quest farms (official merge quests) for Scion of Flames.
     // Objective names are "{prefix}_{MATERIAL}".
 
     // Red Flame of Rubedo (10688/10689): 100 Alkahest, Rubedo Flicker (r10), Kolr's Needle (Idea of a Champion).
@@ -18393,7 +18294,7 @@ public class ArmyFarmerJoeDoAll
                 core.HuntMonster("thelimacity", "Maleno Elemental", "Elemental Ferrum", 3);
                 core.HuntMonster("thelimacity", "Flame of Maleno", "Melano Flicker");
             });
-    #endregion Step 3C: Liberta Aeterna
+    #endregion Step 3C: Scion of Flames materials
 
     #region Step 3C: Kathool Adept (coordinated)
     // Kathool Adept (official KathoolAdept.cs: Bottom Feeder 10918 / Top of the Food Chain 10919 -> Call of
