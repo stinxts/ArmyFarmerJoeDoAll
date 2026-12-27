@@ -50,14 +50,18 @@ You can stop and restart at any time: finished steps are skipped.
 | 1 | 1–30 | Startup cleanup and dailies, tutorial, starter classes (ORA, ROG, NIN, MAG) |
 | 2 | 30 | Dailies, first class lineup (MR, DS, IC, SHM, ES, BRD), boost gear, first enhancements |
 | 3 | 50 | Storyline, SS, DSG, +15% damage weapon, SG daily |
-| 4 | 55–65 | PYRO, BB, CRYO, ARA, boost cape, DSS, Glacera storyline, GB, LoO |
+| 4 | 55–65 | PYRO, BB, CRYO, ARA, boost cape, DSS, first weapon enhancements, Glacera storyline, GB, LoO |
 | 5 | 70 | SC and AP, helm enhancements |
-| 6 | 75 | Main storyline, +50% Chaos weapon, CS / FSR, weapon and cape enhancements |
-| 7 | 80 | +30% damage weapon, DOT, AF, YNR |
+| 6 | 75 | Healer for the storyline bosses, main storyline, +50% Chaos weapon, CS, SHM, NM (seasonal), FSR, weapon and cape enhancements |
+| 7 | 80 | +30% damage weapon, DOT, AF, PvP amulet, YNR |
 | 8 | 90 | Age of Ruin storyline, VDK, SOF, KA, +75% elemental weapon, full cape enhancement chain |
-| 9 | 100 | Endgame dailies, VHL, AI, KE, endgame weapon enhancements, +40% armor and weapon, AW |
+| 9 | 100 | Endgame dailies, VHL, AI, endgame weapon enhancements, +40% armor and weapon, AW, last weapon enhancement, KE |
+| 10 | 100 | Sell starter classes (optional), NSoD and its character page badge |
+| 11 | 100 | FarmerJoe outfit and pet (optional) |
 
-Some Level 100 parts (VHL, Ravenous, AW) depend on daily items and finish over several days.
+Some Level 100 parts (VHL, Ravenous, AW, NSoD) depend on daily items and finish over several days.
+
+The +75% elemental weapon needs 7 items from an ultra boss daily that the script does not fight. It farms the rest and only buys the weapon on accounts that already have them.
 
 ---
 
