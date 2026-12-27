@@ -19376,6 +19376,46 @@ public class ArmyFarmerJoeDoAll
             && AIDrop(16, "NEVANNA", "gaiazor", "Nevanna", "Nevanna's Revelation", 16);
     }
 
+    // Darkon's Receipt (/arcangrove) and Teeth (/eridani) in one step: with only P2 missing Receipts, five
+    // accounts helped it, P1 did not fit in the room (cap 6) and idled, and six still needed Teeth (2026-12-27).
+    // Each account farms what it is missing. No targetMap: the step uses two maps, and a stall recovery
+    // into the wrong one would strand the farm loop. The fixed cap splits 7 accounts into rooms of 4 + 3.
+    private bool RunAIReceiptAndTeeth()
+    {
+        const int roomCap = 6;
+        const int quant = 22;
+        const string receipt = "Darkon's Receipt";
+        const string teeth = "Teeth";
+        const string step = "STEP4A_AI_C21_RECEIPT_AND_TEETH";
+        bool IsDone() => !AINeedCard(21) || (AIHas(receipt, quant) && AIHas(teeth, quant));
+
+        return RunSubgroupCooperativeObjective(
+            roomCap,
+            step,
+            IsDone,
+            () =>
+            {
+                PrepareCombatLoadoutForArmy(ClassType.Farm);
+                CoreBots.Instance.AddDrop(receipt, teeth);
+                UnbankIfOwned(receipt, teeth);
+                if (!AIHas(receipt, quant))
+                    Darkon.FarmReceipt(quant);
+                if (!Bot.ShouldExit && !AIHas(teeth, quant))
+                    Darkon.Teeth(quant);
+            },
+            (_, targetPlayerName) =>
+            {
+                // No target: this account is waiting for a free seat.
+                if (string.IsNullOrWhiteSpace(targetPlayerName))
+                    return;
+                Army.CoordinateFollowAndCombat(targetPlayerName, "*", compositionType: ClassType.Farm);
+            },
+            maxWorkAttempts: 3,
+            prepareForCombat: () => PrepareCombatLoadoutForArmy(ClassType.Farm),
+            activityDescription: $"Farming {Army.DescribeObjective(step)}"
+        );
+    }
+
     private bool RunAICards17To21()
     {
         const ClassType F = ClassType.Farm;
@@ -19433,8 +19473,7 @@ public class ArmyFarmerJoeDoAll
             )
             && AIDrop(20, "MINOS", "judgement", "Minos", "Minos' Sentence", 20)
             // 21 - The World's Voyage: 22 of each Darkon currency
-            && AIIng(21, "DARKONS_RECEIPT", "Darkon's Receipt", 22, F, null, () => Darkon.FarmReceipt(22))
-            && AIIng(21, "TEETH", "Teeth", 22, F, null, () => Darkon.Teeth(22))
+            && RunAIReceiptAndTeeth()
             && AIIng(21, "LAS_GRATITUDE", "La's Gratitude", 22, F, null, () => Darkon.LasGratitude(22))
             && AIIng(21, "ASTRAVIAN_MEDAL", "Astravian Medal", 22, F, null, () => Darkon.AstravianMedal(22))
             && AIIng(21, "A_MELODY", "A Melody", 22, F, null, () => Darkon.AMelody(22))
