@@ -988,6 +988,8 @@ public class CoreArmyFJ
     // helperSeatsPerRoom (optional): seats per room for finished accounts when it is larger than
     // maxPlayersPerSubgroup. Solo steps spread pending accounts one per room (cap 1) but still let
     // finished accounts join those rooms and help (see ComputeRoomLayout).
+    // helpersWait (optional): each account does its own work and finished accounts just wait, without
+    // following anyone (e.g. potion crafting: there is nothing to help with).
     public bool RunCooperativeObjective(
         string objectiveName,
         Func<bool> isComplete,
@@ -1001,7 +1003,8 @@ public class CoreArmyFJ
         Func<bool>? workDoneProbe = null,
         Func<int?>? workProgressProbe = null,
         int helperSeatsPerRoom = 0,
-        string? activityDescription = null
+        string? activityDescription = null,
+        bool helpersWait = false
     )
     {
         if (IsRehearsing)
@@ -1031,7 +1034,8 @@ public class CoreArmyFJ
                 workDoneProbe,
                 workProgressProbe,
                 helperSeatsPerRoom,
-                activityDescription
+                activityDescription,
+                helpersWait
             );
         }
         finally
@@ -1057,7 +1061,8 @@ public class CoreArmyFJ
         Func<bool>? workDoneProbe,
         Func<int?>? workProgressProbe,
         int helperSeatsPerRoom,
-        string? activityDescription
+        string? activityDescription,
+        bool helpersWait
     )
     {
         if (!RequireArmySession())
@@ -1283,7 +1288,7 @@ public class CoreArmyFJ
                     );
                     WaitOutsideFullRooms(name, seatCap, pendingPlayers);
                 }
-                else if (scopedPending.Count == 0)
+                else if (helpersWait || scopedPending.Count == 0)
                 {
                     loggedRoomWaitMode = false;
                     actAsSupportHelper = false;

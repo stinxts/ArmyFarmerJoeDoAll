@@ -19016,10 +19016,31 @@ public class ArmyFarmerJoeDoAll
             }
         });
 
-    private bool AIPotion(int card, string key, string potion, int quant) =>
-        AISolo($"C{card}_{key}", () => !AINeedCard(card) || AIHas(potion, quant),
-            () => AIPotionBuyer.INeedYourStrongestPotions(new[] { potion }, new[] { true }, quant, true, true),
-            ClassType.Farm);
+    // Crafting (bought reagents + /alchemy) has no monsters: each account crafts its own potions and
+    // finished accounts wait instead of following the crafter through the shops.
+    private bool AIPotion(int card, string key, string potion, int quant)
+    {
+        string step = $"STEP4A_AI_C{card}_{key}";
+        bool IsDone() => !AINeedCard(card) || AIHas(potion, quant);
+
+        return RunSubgroupCooperativeObjective(
+            0,
+            step,
+            IsDone,
+            () =>
+            {
+                if (IsDone())
+                    return;
+                LeaveCombatRoomForEquipmentChange();
+                PrepareCombatLoadoutForArmy(ClassType.Farm);
+                AIPotionBuyer.INeedYourStrongestPotions(new[] { potion }, new[] { true }, quant, true, true);
+            },
+            (_, _) => Bot.Sleep(1000),
+            maxWorkAttempts: 3,
+            activityDescription: $"Crafting {potion}",
+            helpersWait: true
+        );
+    }
 
     private bool RunAIStoriesAndFool(HashSet<string> storiesRun)
     {
@@ -23956,7 +23977,8 @@ public class ArmyFarmerJoeDoAll
         Func<bool>? workDoneProbe = null,
         Func<int?>? workProgressProbe = null,
         int helperSeatsPerRoom = 0,
-        string? activityDescription = null
+        string? activityDescription = null,
+        bool helpersWait = false
     )
     {
         // subgroupCap (or the enclosing block's cap) is only a fallback: with a targetMap the
@@ -24005,7 +24027,8 @@ public class ArmyFarmerJoeDoAll
                 workDoneProbe: workDoneProbe,
                 workProgressProbe: workProgressProbe,
                 helperSeatsPerRoom: helperSeatsPerRoom,
-                activityDescription: activityDescription
+                activityDescription: activityDescription,
+                helpersWait: helpersWait
             );
         }
         finally
@@ -27548,7 +27571,8 @@ public class ArmyFarmerJoeDoAll
         Func<bool>? workDoneProbe = null,
         Func<int?>? workProgressProbe = null,
         int helperSeatsPerRoom = 0,
-        string? activityDescription = null
+        string? activityDescription = null,
+        bool helpersWait = false
     )
     {
         RestorePlannedRoomAfterOverflow();
@@ -27570,7 +27594,8 @@ public class ArmyFarmerJoeDoAll
                 workDoneProbe,
                 workProgressProbe,
                 helperSeatsPerRoom,
-                activityDescription
+                activityDescription,
+                helpersWait
             );
         }
         finally
