@@ -21326,16 +21326,17 @@ public class ArmyFarmerJoeDoAll
     // keeps a working composition when a map cap splits the Army (7 -> 4+3, 3+2+2, ...).
     //   Room seat 1: DPS | 2: StoneCrusher | 3: ArchPaladin | 4: Lord of Order
     //   Seats 5-7 (all 7 together): Verus DoomKnight (debuffs) | Legion Revenant (damage buff) | second DPS.
-    // Order: group and ultra ratings of the Simplified classes guide (2026-12-24). Void Highlord leads the second DPS
-    // seat so it rarely repeats seat 1.
+    // Order: group and ultra ratings of the Simplified classes guide (2026-12-24). Chrono ShadowSlayer/ShadowHunter lead
+    // both DPS seats; Void Highlord comes next in the second one so it rarely repeats seat 1.
     //   Two-player room: DPS + ArchPaladin (heals so the pair survives).
     // Every account obtains every Army class, so any account can fill any seat.
     // Pools are "best class the account owns": popular/paid classes are used only if already owned.
     // Same-skill variants (LoneWolf AlternateClassNames) sit next to their main class.
-    // Chrono ShadowSlayer/ShadowHunter are left out of every list on purpose: Skua does not play them properly.
 
     private static readonly string[] DpsClasses =
     {
+        "Chrono ShadowSlayer",
+        "Chrono ShadowHunter",
         "Arcana Invoker",
         "Phantasm Chronomancer",
         "Phantom Chronomancer",
@@ -21462,6 +21463,8 @@ public class ArmyFarmerJoeDoAll
 
     private static readonly string[] SecondDpsSeatClasses =
     {
+        "Chrono ShadowSlayer",
+        "Chrono ShadowHunter",
         "Void Highlord",
         "Void Highlord (IoDA)",
         "Debris Highlord",
@@ -21503,6 +21506,8 @@ public class ArmyFarmerJoeDoAll
     private static readonly string[] FarmClasses =
     {
         // SS+ (70+ kills per minute)
+        "Chrono ShadowSlayer",
+        "Chrono ShadowHunter",
         "Kathool Adept",
         // S+
         "Arcana Invoker",
