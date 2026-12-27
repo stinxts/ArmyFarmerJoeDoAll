@@ -1526,7 +1526,105 @@ public class CoreArmyFJ
     // A turn-in proves that drops arrive even when the item came and went between two counter reads.
     private int questTurnInCount;
 
-    private void CountQuestTurnIn(int questId) => Interlocked.Increment(ref questTurnInCount);
+    private void CountQuestTurnIn(int questId)
+    {
+        Interlocked.Increment(ref questTurnInCount);
+        lock (workAcceptedQuests)
+            workAcceptedQuests.Remove(questId);
+    }
+
+    // Quests the running work accepted and did not turn in yet. Official farm loops accept a quest once, so
+    // after a relog (empty quest log) or a lost accept the quest items never drop again: P5 killed Monstrous
+    // Doves for 1h07 without a single 7993 item, also after a relog (2026-12-27).
+    private readonly HashSet<int> workAcceptedQuests = new();
+    private const int MaxQuestsToReaccept = 10;
+
+    private void TrackQuestAccept(int questId)
+    {
+        lock (workAcceptedQuests)
+            workAcceptedQuests.Add(questId);
+    }
+
+    // The work's own quests first, then the rest of the client's quest log.
+    private List<int> ReadOpenQuestIds()
+    {
+        List<int> ids;
+        lock (workAcceptedQuests)
+            ids = workAcceptedQuests.ToList();
+        try
+        {
+            ids.AddRange(Bot.Quests.Active.Select(q => q.ID));
+        }
+        catch
+        {
+            // Quest log not readable right now: the tracked quests are enough.
+        }
+        return ids.Where(id => id > 0).Distinct().Take(MaxQuestsToReaccept).ToList();
+    }
+
+    private void ReacceptQuests(List<int> questIds, string reason)
+    {
+        if (questIds.Count == 0)
+        {
+            Core.Logger($"No open quest to accept again ({reason}).", "CoreArmyFJ");
+            return;
+        }
+
+        List<string> results = new();
+        foreach (int questId in questIds)
+        {
+            if (Bot.ShouldExit)
+                return;
+            try
+            {
+                bool inLog = Bot.Quests.IsInProgress(questId);
+                if (inLog)
+                {
+                    // The client believes it is accepted and would not ask again: tell the server directly.
+                    Bot.Send.Packet($"%xt%zm%acceptQuest%{Bot.Map.RoomID}%{questId}%");
+                }
+                else
+                {
+                    Core.EnsureLoad(questId);
+                    Bot.Quests.EnsureAccept(questId);
+                }
+                Bot.Sleep(1000);
+                results.Add($"{questId} (in log: before={inLog}, now={Bot.Quests.IsInProgress(questId)})");
+            }
+            catch (Exception ex)
+            {
+                results.Add($"{questId} (failed: {ex.Message})");
+            }
+        }
+        Core.Logger($"Accepted open quests again ({reason}): {string.Join(", ", results)}.", "CoreArmyFJ");
+    }
+
+    private string DescribeQuestState()
+    {
+        try
+        {
+            return string.Join(", ", ReadOpenQuestIds().Select(id => $"{id}:{(Bot.Quests.IsInProgress(id) ? "accepted" : "NOT accepted")}"));
+        }
+        catch (Exception ex)
+        {
+            return $"unavailable ({ex.Message})";
+        }
+    }
+
+    // Work state plus quest log and skills, for the StallGuard logs.
+    private string DescribeStallState()
+    {
+        string state;
+        try
+        {
+            state = $"lastSkillUse={ReadLastSkillUse()?.ToString() ?? "?"}, {DescribeSkillState()}";
+        }
+        catch
+        {
+            state = DescribeWorkState();
+        }
+        return $"quests=[{DescribeQuestState()}], {state}";
+    }
 
     private sealed class ItemDroughtSignals
     {
@@ -1646,7 +1744,9 @@ public class CoreArmyFJ
     {
         if (!TryGoToHouse(token))
         {
-            Core.Logger($"Could not reach /house in {HouseTripSeconds}s; staying on '/{returnMap}'.", "StallGuard");
+            Core.Logger($"Could not reach /house in {HouseTripSeconds}s; doing a full re-entry into '/{returnMap}'.", "StallGuard");
+            if (!token.IsCancellationRequested && !Bot.ShouldExit)
+                RejoinObjectiveMap(returnMap, fullReentry: true);
             return;
         }
         if (token.IsCancellationRequested || token.WaitHandle.WaitOne(TimeSpan.FromSeconds(Math.Max(5, ItemDroughtHouseSeconds))) || Bot.ShouldExit)
@@ -1717,6 +1817,9 @@ public class CoreArmyFJ
             IsBackground = true,
             Name = $"ArmyStallGuard-{objectiveName}",
         };
+        lock (workAcceptedQuests)
+            workAcceptedQuests.Clear();
+        Bot.Events.QuestAccepted += TrackQuestAccept;
         Bot.Events.QuestTurnedIn += CountQuestTurnIn;
         stallGuard.Start();
         try
@@ -1725,6 +1828,7 @@ public class CoreArmyFJ
         }
         finally
         {
+            Bot.Events.QuestAccepted -= TrackQuestAccept;
             Bot.Events.QuestTurnedIn -= CountQuestTurnIn;
             stallGuardCts.Cancel();
             stallGuard.Join(3000);
@@ -1750,6 +1854,7 @@ public class CoreArmyFJ
         bool provenPeerDone = false;
         DateTime lastDroughtPeerRead = DateTime.MinValue;
         int consecutiveDroughts = 0;
+        bool questsReaccepted = false;
         int lastDeaths = Bot.Stats.Deaths;
         int lastTurnIns = Volatile.Read(ref questTurnInCount);
         string lastSignature = ReadWorkProgressSignature();
@@ -1910,6 +2015,7 @@ public class CoreArmyFJ
                     lastItemCounters = itemCounters;
                     if (gainedItem && !inRecoveryGrace)
                     {
+                        questsReaccepted = false;
                         lastItemGain = DateTime.UtcNow;
                         killsSinceItemGain = 0;
                         consecutiveDroughts = 0;
@@ -2117,6 +2223,27 @@ public class CoreArmyFJ
                 lonelyOverflowSince = null;
             }
 
+            // Cheap first answer to a drought, without waiting for a teammate to finish: only the quests.
+            if (
+                droughtSignals != null
+                && !questsReaccepted
+                && !IsHouseMap(currentMap)
+                && killsSinceItemGain >= Math.Max(5, ItemDroughtMinKills)
+                && DateTime.UtcNow - lastItemGain >= TimeSpan.FromMinutes(Math.Max(1, ItemDroughtMinutes))
+            )
+            {
+                if (token.IsCancellationRequested || Bot.ShouldExit)
+                    return;
+
+                questsReaccepted = true;
+                Core.Logger(
+                    $"Army objective {objectiveName}: {killsSinceItemGain}+ kills without any item drop; accepting the open quests again. "
+                        + $"State: {DescribeStallState()}",
+                    "StallGuard"
+                );
+                ReacceptQuests(ReadOpenQuestIds(), "no item drops");
+            }
+
             if (droughtSignals != null && provenPeerDone)
             {
                 int windowFactor = 1 << Math.Min(consecutiveDroughts, 4);
@@ -2146,24 +2273,31 @@ public class CoreArmyFJ
 
                     if (consecutiveDroughts >= Math.Max(2, ItemDroughtRestartAfter))
                     {
-                        Core.Logger($"{drought}; restarting the script. State: {DescribeWorkState()}", "StallGuard");
+                        Core.Logger($"{drought}; restarting the script. State: {DescribeStallState()}", "StallGuard");
                         RequestStallScriptRestart(objectiveName);
                         return;
                     }
 
                     if (consecutiveDroughts >= Math.Max(1, ItemDroughtRelogAfter))
                     {
-                        Core.Logger($"{drought}; relogging. State: {DescribeWorkState()}", "StallGuard");
+                        Core.Logger($"{drought}; relogging. State: {DescribeStallState()}", "StallGuard");
                         TryStallRecovery(objectiveName, () => StallRelog(objectiveName, "no item drops"));
                         continue;
                     }
 
                     Core.Logger(
                         $"{drought}; map probably loaded without drops, going to /house for {ItemDroughtHouseSeconds}s and back to '/{returnMap}'. "
-                            + $"State: {DescribeWorkState()}",
+                            + $"State: {DescribeStallState()}",
                         "StallGuard"
                     );
-                    TryStallRecovery(objectiveName, () => RunItemDroughtHouseTrip(returnMap, token));
+                    TryStallRecovery(
+                        objectiveName,
+                        () =>
+                        {
+                            ReacceptQuests(ReadOpenQuestIds(), "no item drops");
+                            RunItemDroughtHouseTrip(returnMap, token);
+                        }
+                    );
                     continue;
                 }
             }
@@ -2249,7 +2383,7 @@ public class CoreArmyFJ
 
             string stallLength = spectatorStall ? $"no reward for {SpectatorMinutes}+ min" : $"no progress for {WorkStallMinutes} min";
             Core.Logger(
-                $"Army objective {objectiveName}: {stallLength} (nudge #{nudges}, {action}). State: {DescribeWorkState()}",
+                $"Army objective {objectiveName}: {stallLength} (nudge #{nudges}, {action}). State: {DescribeStallState()}",
                 "StallGuard"
             );
             if (nudges >= 3)
@@ -2302,6 +2436,8 @@ public class CoreArmyFJ
     {
         Core.Logger($"Relogging ({reason}): logging out first.", "CoreArmyFJ");
         bool origAutoRelog = Bot.Options.AutoRelogin;
+        // Read before the logout: the client's quest log is empty after it.
+        List<int> openQuests = ReadOpenQuestIds();
         try
         {
             // The client's own auto relogin must not race this one.
@@ -2312,7 +2448,8 @@ public class CoreArmyFJ
                 WaitForSeconds(() => !Bot.Player.LoggedIn, 10);
             }
 
-            string preferred = Bot.Servers.LastName ?? "Twilly";
+            // LastName can be empty, not only null.
+            string preferred = string.IsNullOrWhiteSpace(Bot.Servers.LastName) ? "Twilly" : Bot.Servers.LastName;
             foreach (
                 string server in new[] { preferred, "Twilly", "Twig", "Safiria" }
                     .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -2338,6 +2475,8 @@ public class CoreArmyFJ
                     {
                         Core.Logger($"Bank reload after relog failed: {ex.Message}", "CoreArmyFJ");
                     }
+                    if (openQuests.Count > 0)
+                        ReacceptQuests(openQuests, "relog");
                     Core.Logger($"Relogged on {server}; parking in /house.", "CoreArmyFJ");
                     Bot.Send.Packet($"%xt%zm%house%1%{Core.Username()}%");
                     return true;

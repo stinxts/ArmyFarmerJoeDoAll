@@ -19474,7 +19474,7 @@ public class ArmyFarmerJoeDoAll
             && AIDrop(20, "MINOS", "judgement", "Minos", "Minos' Sentence", 20)
             // 21 - The World's Voyage: 22 of each Darkon currency
             && RunAIReceiptAndTeeth()
-            && AIIng(21, "LAS_GRATITUDE", "La's Gratitude", 22, F, null, () => Darkon.LasGratitude(22))
+            && AIIng(21, "LAS_GRATITUDE", "La's Gratitude", 22, F, "astravia", () => Darkon.LasGratitude(22))
             && AIIng(21, "ASTRAVIAN_MEDAL", "Astravian Medal", 22, F, null, () => Darkon.AstravianMedal(22))
             && AIIng(21, "A_MELODY", "A Melody", 22, F, null, () => Darkon.AMelody(22))
             && AIIng(
