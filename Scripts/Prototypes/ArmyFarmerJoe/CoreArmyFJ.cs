@@ -5702,10 +5702,107 @@ public class CoreArmyFJ
     }
 
     // ---------------------------------------------------------------------------------------
-    // Persistent map player caps (world.areaData.intMaxPlayers), learned whenever any Army
-    // account stands in a map and shared by every account/session through one small file.
-    // Lets playerOne split rooms without probing, including maps it should not probe.
+    // Map player caps: the fixed MapRoomLimits table first. Maps missing from it use the caps
+    // learned in play, shared by every account/session through one small file.
     // ---------------------------------------------------------------------------------------
+    // Official "Room Limit" of every map this script names (AQW wiki location pages, 2026-12-27), so
+    // rooms are split without joining the map first. Limit 1 maps are left out on purpose: solo steps
+    // share the Army's default room (see SoloOnlyMaps). New map in the script -> add it here.
+    private static readonly Dictionary<string, int> MapRoomLimits = BuildMapRoomLimits();
+
+    private static Dictionary<string, int> BuildMapRoomLimits()
+    {
+        Dictionary<int, string> mapsByLimit = new()
+        {
+            [2] =
+                "evilmarsh",
+            [3] =
+                "bank dragonkoiz",
+            [4] =
+                "callofkathool championdrakath dragonchallenge shadowrealm shadowrealmpast shadowrise "
+                + "ultratyndarius",
+            [5] =
+                "boxes castleundead cellar chaoscrypt citadel crashsite deathgazer doomvault dwarfprison "
+                + "escherion farm graveyard greendragon marsh2 noobshire orcpath pirates portal prison river "
+                + "shadowfall slugfit stalagbite swordhavenbridge swordhavenundead trunk tutor vath warhorc well "
+                + "wolfwing",
+            [6] =
+                "alchemyacademy alliance ancienttemple andre aqlesson aqw3d arcangrove archives archportal arena "
+                + "armory banished battlegrounda battlegroundb battlegroundc battlegroundd battlegrounde battleoff "
+                + "battlewedding beehive binky blackhorn blindingsnow bloodtitan bloodtusk bloodtuskwar "
+                + "bonecastlec bosschallenge brightfall brightoak castleroof ceremony chaosaltar chaosboss "
+                + "chaoscave chaoskraken chaoslab chaoswar chaosweb cleric crashruins crossroads cryowar darkheart "
+                + "darkoviaforest darkoviagrave deadmoor death deathpit deathpits deathsrealm deepchaos deltavcore "
+                + "desoloth dflesson djinn doomkitten doomvaultb doomwood downward dracocon dragonhame dragonheart "
+                + "dragonplane dragonrune dreadrock dreamnexus earthstorm ectocave elemental elfhame embersea "
+                + "enemyforest envy epicvordred etherwardes evilwardage evilwarnul fableforest falguard fear "
+                + "fireforge firestorm fishing forestchaos fotia frozenruins gaiazor gilead glacera goose "
+                + "gravestrike greenguardwest hedgemaze herolobby hydrachallenge hyperspace icewindpass icewindwar "
+                + "infernalspire judgement kingcoal kitsune lab lair laken lavarun ledgermayne librarium lostruins "
+                + "lostruinswar lunacove lycan lycanwar mafic manor marsh maul mercutio mirrorportal mobius "
+                + "mountfrost mqlesson mudluk mummies museum mysteriousdungeon mythsongwar natatorium necrocavern "
+                + "necrodungeon newfinale nightmare northlands northpointe northstar noxus oaklore odokuro "
+                + "onslaughttower orecavern overworld palace palooza poisonforest portalmaze portalmazec portalwar "
+                + "pyramid ravenloss ravinetemple reddeath rivensylth safiria sandcastle sandport sandsea "
+                + "sepulchure seraph shadowblast shadowfallwar shadowgates shadowstrike shattersword skytower "
+                + "spellcraft stairway starsinc stormtemple styx swordhavenfalls temple tercessuinotlim thespan "
+                + "thirdspell thunderfang timelibrary timespace timevoid towerofdoom towerofdoom10 towerofdoom2 "
+                + "towerofdoom3 towerofdoom4 towerofdoom5 towerofdoom6 towerofdoom7 towerofdoom8 towerofdoom9 "
+                + "towerofmirrors trigoras twig twilightedge ultraalteon ultrabrutalcorn ultralob ultraphedra "
+                + "undergroundlabb underrealm underworld venomvaults volcano vordred wanders wardwarf watchtower "
+                + "weaverwar whitehole wyvern xancave xantown yasaris yokaiboat yokaigrave yokairiver yokaiwar",
+            [7] =
+                "abyssalzone alteonfight archmage ashfallcamp astravia astraviacastle astraviajudge atlaskingdom "
+                + "backroom battleundere bloodmoon bocklincastle bocklingrove bocklinsanctum brightforest "
+                + "brightshadow brokenwoods camlan castleeblana castlegaheris celestialpast charredpath "
+                + "charredplains citadelruins classhalla coldthunder collection darkally darkplane deadlines "
+                + "drakonnan dreadfight dreammaster ebilcorphq ebondungeon eternalchaos extriki fiendpast "
+                + "fiendshard firewar firstobservatory forgealbedo forgecitrinitas fortluma fortressdelve "
+                + "frozenlair frozensoul future garden gluttony greed greenshell guardiantree heiwavalley hydra "
+                + "icedungeon iceplane icestormarena icestormunder icewing innershadows ivoliss kolyaban laguna "
+                + "lagunabeach lairdefend legionarena liatarahill lightguardwar lightoviacave loughshine "
+                + "lumafortress lust magnumopus maloth manacradle marchosiasfight maxius midnightzone moonlab "
+                + "mverse mysteriousegg naoisegrave northmountain noxustower oddities onsen originul pilgrimage "
+                + "pocketdimension prehistoric pride quibblehunt rubedopeak ruinedcrown sanctuaryaiwass seavoice "
+                + "sevencircles sevencircleswar shadowfortress shadowgrove shadowsong shadowvoid shinringrove "
+                + "sloth snowmore somnia stonewood stonewooddeep streamwar sunlightzone superdeath techdungeon "
+                + "techfortress terrarium thevoid thorngarde timekeep timestream titanattack transformation "
+                + "twistedcavern ubear underlair valleyofdoom voidnerfkitten voidrefuge voidxyfrag warundead "
+                + "warwickforest worldscore wrath",
+            [8] =
+                "alteonbattle bamboo blackholesun brainmeat castle cathedral celestialarena cloister desolich "
+                + "dragontown dreadhaven frozentower mountdoomskull mountmaleno mythsong razorclaw "
+                + "sepulchurebattle shadowattack shogunwar terminatemple tower trenchobserve twilightzone "
+                + "ultradrakath",
+            [9] =
+                "ashray cornelis faerie relativity",
+            [10] =
+                "battlefowl battleon battleunderb j6 orchestra void",
+            [11] =
+                "akiba battleundera david dwarfhold greenguardeast mountainpath pines roc tavern uppercity",
+            [12] =
+                "junkyard swordhaven",
+            [15] =
+                "hachiko",
+            [16] =
+                "dagepvp",
+            [20] =
+                "balemorale battleontown thelimacity yulgar",
+            [22] =
+                "arcana",
+            [30] =
+                "whitemap",
+        };
+
+        Dictionary<string, int> limits = new(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<int, string> entry in mapsByLimit)
+        {
+            foreach (string map in entry.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                limits[map] = entry.Key;
+        }
+        return limits;
+    }
+
     private Dictionary<string, int>? knownMapCaps;
     private string lastRecordedCapMap = string.Empty;
 
@@ -5740,12 +5837,15 @@ public class CoreArmyFJ
         return caps;
     }
 
-    /// <summary>Known intMaxPlayers for a map (0 when never seen).</summary>
+    /// <summary>Room limit of a map: fixed table, else learned (0 = unknown).</summary>
     public int GetKnownMapMaxPlayers(string? mapName)
     {
         string? key = NormalizeMapKey(mapName);
         if (string.IsNullOrEmpty(key))
             return 0;
+
+        if (MapRoomLimits.TryGetValue(key, out int limit))
+            return limit;
 
         knownMapCaps ??= LoadKnownMapCaps();
         if (knownMapCaps.TryGetValue(key, out int max))
@@ -5759,7 +5859,7 @@ public class CoreArmyFJ
     public void RecordMapMaxPlayers(string? mapName, int maxPlayers)
     {
         string? key = NormalizeMapKey(mapName);
-        if (string.IsNullOrEmpty(key) || maxPlayers <= 0 || key == "whitemap")
+        if (string.IsNullOrEmpty(key) || maxPlayers <= 0 || key == "whitemap" || MapRoomLimits.ContainsKey(key))
             return;
 
         knownMapCaps ??= LoadKnownMapCaps();
@@ -5904,7 +6004,7 @@ public class CoreArmyFJ
     }
 
     // ---------------------------------------------------------------------------------------
-    // Learned room caps. world.areaData.intMaxPlayers reads 0 on every map, so the cap is
+    // Learned room caps, only for maps missing from MapRoomLimits. world.areaData.intMaxPlayers reads 0 on every map, so the cap is
     // learned from the server instead: an account whose join is answered "destination room is
     // full" reports objective map + room; an account inside that room records its player count
     // (teammates + outsiders) as the map cap in ArmyMapCaps.txt. Later objectives on that map
@@ -5947,7 +6047,7 @@ public class CoreArmyFJ
         {
             string? map = ReadCurrentMapKey();
             int room = GetCurrentRoomNumber();
-            if (string.IsNullOrEmpty(map) || room <= 0 || !Bot.Map.Loaded)
+            if (string.IsNullOrEmpty(map) || room <= 0 || !Bot.Map.Loaded || MapRoomLimits.ContainsKey(map))
                 return;
 
             // A learned cap is only a lower bound: someone may have left before it was read.

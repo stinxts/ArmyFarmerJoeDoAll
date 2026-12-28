@@ -22038,6 +22038,14 @@ public class ArmyFarmerJoeDoAll
                     CoreBots.Instance.Logger(
                         $"Pre-join to '/{targetMap}' skipped or unavailable; continuing ready check."
                     );
+                else if (Bot.Player.InCombat)
+                {
+                    // Attacked at the spawn: wait outside, and tell the Army not to pre-join this map.
+                    string unsafeMap = targetMap.Trim().ToLowerInvariant();
+                    _detectedAggressiveSpawnMaps.Add(unsafeMap);
+                    Army.PublishMapUnsafeSpawn(unsafeMap);
+                    LeaveCombatRoomForEquipmentChange();
+                }
             }
         }
 
@@ -23766,12 +23774,10 @@ public class ArmyFarmerJoeDoAll
         return false;
     }
 
-    // playerOne decides the room split for an objective's map:
-    //   1. cap already learned this run, or in the shared ArmyMapCaps file -> no join needed;
-    //   2. otherwise (allowJoin) playerOne joins the map alone, reads intMaxPlayers and records it.
-    //      Aggressive-spawn maps are probed too, but playerOne leaves them right after reading.
+    // playerOne decides the room split for an objective's map from the fixed room limits in CoreArmyFJ
+    // (or a cap learned in play for maps missing there). Nobody joins the map to check it.
     // The leader publishes the result at the MAPCAP barrier, so every account uses the same split.
-    private int ProbeMapSubgroupCapForArmy(string? targetMap, bool allowJoin = true)
+    private int ProbeMapSubgroupCapForArmy(string? targetMap)
     {
         if (string.IsNullOrWhiteSpace(targetMap))
             return 0;
@@ -23787,40 +23793,6 @@ public class ArmyFarmerJoeDoAll
         if (maxPlayers <= 0 && cachedUnknown)
             return 0;
 
-        if (maxPlayers <= 0)
-        {
-            if (!allowJoin)
-            {
-                CoreBots.Instance.Logger(
-                    $"Room cap for '/{normalized}': unknown and map is not probed by join -> no split, one shared room."
-                );
-                return 0;
-            }
-
-            bool aggressive = ShouldSkipMapVerification(normalized);
-            ApplyArmyRoomSettings();
-            if (!JoinMapVerified(normalized))
-            {
-                CoreBots.Instance.Logger(
-                    $"Room cap for '/{normalized}': probe join failed (current map '{Bot.Map?.Name ?? "?"}') -> no split, one shared room."
-                );
-                return 0;
-            }
-
-            maxPlayers = Army.DetectCurrentMapMaxPlayers(normalized);
-            Army.RecordMapMaxPlayers(normalized, maxPlayers);
-
-            if (aggressive || Bot.Player.InCombat || Bot.Monsters.CurrentMonsters.Any(m => m.Alive))
-            {
-                if (!aggressive)
-                {
-                    _detectedAggressiveSpawnMaps.Add(normalized);
-                    Army.PublishMapUnsafeSpawn(normalized);
-                }
-                LeaveCombatRoomForEquipmentChange();
-            }
-        }
-
         // Raw map cap (0 = unknown). A cap >= Army size means "everyone fits in one room",
         // which must win over a caller's fallback split, so it is not collapsed to 0 any more.
         int cap = maxPlayers > 0 ? maxPlayers : 0;
@@ -23829,7 +23801,7 @@ public class ArmyFarmerJoeDoAll
         if (cap <= 0)
         {
             CoreBots.Instance.Logger(
-                $"Room cap for '/{normalized}': unknown (current map '{Bot.Map?.Name ?? "?"}') -> no split, one shared room."
+                $"Room cap for '/{normalized}': not in the room limit list -> no split, one shared room."
             );
         }
         else if (cap < Army.ArmyPlayerCount)
@@ -23973,7 +23945,6 @@ public class ArmyFarmerJoeDoAll
         int maxWorkAttempts = 0,
         Action? prepareForCombat = null,
         string? targetMap = null,
-        bool probeMapByJoin = true,
         Func<bool>? workDoneProbe = null,
         Func<int?>? workProgressProbe = null,
         int helperSeatsPerRoom = 0,
@@ -23982,7 +23953,7 @@ public class ArmyFarmerJoeDoAll
     )
     {
         // subgroupCap (or the enclosing block's cap) is only a fallback: with a targetMap the
-        // real map cap is detected (learned caps are cached, so playerOne probes each map once).
+        // real map cap is used (fixed room limits in CoreArmyFJ).
         // User rule (2026-12-07): every account stays in the Army's default room on every step,
         // "solo" steps included; the room changes only on overflow (map cap / "is full"). A cap of 1
         // used to give each account its own room, splitting the Army while each one did its own work.
@@ -24022,7 +23993,7 @@ public class ArmyFarmerJoeDoAll
                             ApplyEffectiveSubgroupRoomSettings(objectiveName, fallbackCap);
                         prepareForCombat();
                     },
-                resolveSubgroupCap: autoDetectCap ? () => ProbeMapSubgroupCapForArmy(targetMap, probeMapByJoin) : null,
+                resolveSubgroupCap: autoDetectCap ? () => ProbeMapSubgroupCapForArmy(targetMap) : null,
                 targetMap: targetMap,
                 workDoneProbe: workDoneProbe,
                 workProgressProbe: workProgressProbe,
@@ -24878,10 +24849,8 @@ public class ArmyFarmerJoeDoAll
                         step.SkipMapVerify ? null : step.Map
                     ),
                     // Always plan the room split from the step map (static per step, so every account
-                    // takes the same MAPCAP barrier). SkipMapVerify maps are never joined for a probe:
-                    // they only use a cap already learned in ArmyMapCaps.
+                    // takes the same MAPCAP barrier).
                     targetMap: string.IsNullOrWhiteSpace(step.Map) || step.Map == "*" ? null : step.Map,
-                    probeMapByJoin: !step.SkipMapVerify,
                     // Story quest done / quest items held: lets the StallGuard catch a farm loop that
                     // keeps killing (XP/gold) without the quest ever advancing (7611, 2026-11-30).
                     workDoneProbe: () => IsStoryQuestDone(step.QuestId),

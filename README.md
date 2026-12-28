@@ -31,7 +31,7 @@ You can stop and restart at any time: finished steps are skipped.
 
 * **Steps together:** no account moves to the next step until all accounts finish the current one.
 * **Bosses together:** long questlines are split into small steps, so every real boss is fought by the whole group. Simple farms let each account go at its own pace while finished accounts help the others.
-* **Room splitting:** Player 1 checks each map's player limit and splits the group into balanced rooms (e.g. 4 + 3 or 3 + 2 + 2). If a room is full, the group moves to an overflow room.
+* **Room splitting:** each map's player limit is already built into the script, which splits the group into balanced rooms (e.g. 4 + 3 or 3 + 2 + 2). If a room is full, the group moves to an overflow room.
 * **Roles:** each account takes a role from its seat in the room, so every room keeps a working team (see below).
 * **Nation materials:** each account first uses its own shortcuts (pets, house items, shop receipts). The rest is farmed together in one room of 6; a 7th account farms alone and takes the first seat a finished account gives up.
 * **Ready check:** before a fight, each account equips its role class, applies its enhancements when needed and waits for the others.
