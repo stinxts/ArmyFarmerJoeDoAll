@@ -14,7 +14,7 @@ applyTo: "Scripts/Prototypes/ArmyFarmerJoe/**/*.cs"
 - Keep `CoreArmyFJ` AFJ-specific. Do not move its coordination or overflow state into shared Core code without an explicit design decision.
 - Preserve LF-only line endings in changed AFJ C# files. Check the files before delivery and after any copy or Git operation.
 - Validate changes with the VibeSkua assembly references and the repository's existing build checks. Do not report a compile as successful if AFJ-specific errors remain unexplained.
-- After editing either AFJ C# file, ask before copying it to `%APPDATA%/VibeSkua/Scripts/Prototypes/ArmyFarmerJoe`. When the user requests synchronization, copy only the relevant AFJ files and verify their SHA-256 hashes match the workspace copies; preserve unrelated VibeSkua worktree changes.
+- After editing either AFJ C# file, copy it to `%APPDATA%/VibeSkua/Scripts/Prototypes/ArmyFarmerJoe` without asking. Compare both copies first and never overwrite edits that exist only in VibeSkua. Copy only the relevant AFJ files and verify their SHA-256 hashes match the workspace copies; preserve unrelated VibeSkua worktree changes.
 - Never create a Git commit unless the user explicitly asks. Once a coherent change is complete and validated, suggest a short imperative English commit title and a concise English description.
 
 Supporting Claude project context and historical gotchas are summarized in the repository's `.agents/rules/` files. Current user instructions and current source code take precedence over older notes.
