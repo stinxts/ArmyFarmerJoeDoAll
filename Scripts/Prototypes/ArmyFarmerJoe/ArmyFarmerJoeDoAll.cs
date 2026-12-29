@@ -20049,6 +20049,31 @@ public class ArmyFarmerJoeDoAll
     // Awescended (Original Drakath Armor).
     private bool _blodTriedThisRun;
 
+    // Metals the Fewest_Hours BLoD route (Mace, Bow, Blade) still needs and this account does not own in any form.
+    // The official method stops the bot on a missing metal, after hours of farming, so check before starting it.
+    private List<string> MissingBlodMetals()
+    {
+        CoreBots core = CoreBots.Instance;
+        const int BlodTokenId = 40187; // Get Your Blinding Light of Destiny
+        if (AweHas(BlindingLight) || core.CheckInventory(BlodTokenId, 1, toInv: false)
+            || core.isCompletedBefore(7673, log: false))
+            return new();
+
+        (string Weapon, MineCraftingMetalsEnum Metal, string Upgraded)[] route =
+        {
+            ("Mace", MineCraftingMetalsEnum.Copper, "Celestial Copper"),
+            ("Bow", MineCraftingMetalsEnum.Silver, "Sanctified Silver"),
+            ("Blade", MineCraftingMetalsEnum.Barium, "Blessed Barium"),
+        };
+        return route
+            .Where(r => !core.CheckInventory((int)r.Metal, 1, toInv: false)
+                && !AweHas(r.Upgraded) && !AweHas($"{r.Upgraded} of Destiny")
+                && !AweHas($"{r.Weapon} of Destiny") && !AweHas($"Bright {r.Weapon} of Destiny")
+                && !AweHas($"Blinding {r.Weapon} of Destiny"))
+            .Select(r => r.Metal.ToString())
+            .ToList();
+    }
+
     private bool RunDrakathArmorSteps(string prefix, Func<bool> needArmor, Action buyArmor)
     {
         CoreBots core = CoreBots.Instance;
@@ -20063,10 +20088,18 @@ public class ArmyFarmerJoeDoAll
                 work();
             });
 
-        return Solo("BLOD", () => !NeedToken() || AweHas(BlindingLight) || _blodTriedThisRun, () =>
+        if (!Army.IsRehearsing && NeedToken() && !_blodTriedThisRun)
+        {
+            List<string> missingMetals = MissingBlodMetals();
+            if (missingMetals.Count > 0)
+                core.Logger($"BLoD: missing {string.Join(", ", missingMetals)} (Mine Crafting daily). Skipping BLoD for now; "
+                    + "a later run continues it.");
+        }
+
+        return Solo("BLOD", () => !NeedToken() || AweHas(BlindingLight) || _blodTriedThisRun
+                    || MissingBlodMetals().Count > 0, () =>
                 {
-                    // Weapon metals come from the Mine Crafting daily: when one is missing the official logs and
-                    // stops, so one try per run; a later run continues.
+                    // One try per run; a later run continues.
                     _blodTriedThisRun = true;
                     BLoD.BlindingLightOfDestiny(BLODMethod.Fewest_Hours);
                 }, F)
