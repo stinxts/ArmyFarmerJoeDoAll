@@ -20266,9 +20266,12 @@ public class ArmyFarmerJoeDoAll
                 Nation.FarmDarkCrystalShard(13);
                 Nation.FarmDiamondofNulgath(13);
                 Nation.Supplies(Nation.Uni(21));
-                core.HuntMonster("evilmarsh", "Tainted Elemental", "Tainted Rune of Evil", log: false);
+                core.HuntMonster("evilmarsh", "Tainted Elemental", "Tainted Rune of Evil");
+                core.Logger("Dragonbone Axe: turning in quest 629.");
                 core.EnsureComplete(629);
                 Bot.Wait.ForPickup("Dual Dragonbone Axe of Nulgath");
+                if (!Has("Dual Dragonbone Axe of Nulgath"))
+                    core.Logger("Dragonbone Axe: quest 629 did not give the axe; the step will repeat.");
             })
             && Part("ESSENCE", 9555, F, () => Has("Essence of Nulgath", 20), () => Nation.EssenceofNulgath(20))
             && Merge("VOID_NATION_CASTER", 9555, "Void Nation Caster", i => RavTempleDelveMerge.BuyAllMerge(i))

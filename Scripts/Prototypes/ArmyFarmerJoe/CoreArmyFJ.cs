@@ -1749,7 +1749,7 @@ public class CoreArmyFJ
     {
         if (!TryGoToHouse(token))
         {
-            Core.Logger($"Could not reach /house in {HouseTripSeconds}s; doing a full re-entry into '/{returnMap}'.", "StallGuard");
+            Core.Logger($"Could not reach /house in {HouseTripSeconds}s; doing a full re-entry into '/{returnMap}'. State: {DescribeStallState()}", "StallGuard");
             if (!token.IsCancellationRequested && !Bot.ShouldExit)
                 RejoinObjectiveMap(returnMap, fullReentry: true);
             return;
@@ -1759,15 +1759,18 @@ public class CoreArmyFJ
         RejoinObjectiveMap(returnMap, fullReentry: false);
     }
 
-    private const int HouseTripSeconds = 20;
+    private const int HouseTripSeconds = 40;
 
     // /join house never worked here (31 of 31 trips failed, ~8 min each, 2026-12-13): the house has its own
     // packet. The farm loop keeps running meanwhile and would jump back and attack, and the game refuses
-    // a map change in combat, so attacks stay off until the house loads.
+    // a map change in combat, so attacks stay off until the house loads. Aggro too: HuntMonster turns it on
+    // whenever teammates share the room, which kept the account in combat (7 of 9 trips failed, 2026-12-27 to 12-29).
     private bool TryGoToHouse(CancellationToken token)
     {
         bool InHouse() => IsHouseMap(ReadCurrentMapKey());
         bool attacksWereStopped = Bot.Combat.StopAttacking;
+        bool aggroWasOn = Bot.Options.AggroMonsters;
+        bool aggroAllWasOn = Bot.Options.AggroAllMonsters;
         DateTime deadline = DateTime.UtcNow.AddSeconds(HouseTripSeconds);
         try
         {
@@ -1781,11 +1784,18 @@ public class CoreArmyFJ
                     continue;
                 }
 
+                // Every pass: the farm loop can turn aggro on again meanwhile.
+                Bot.Options.AggroMonsters = false;
+                Bot.Options.AggroAllMonsters = false;
                 if (Bot.Player.HasTarget)
                     Bot.Combat.CancelTarget();
                 if (Bot.Player.InCombat)
                 {
-                    Bot.Map.Jump("Enter", "Spawn", false);
+                    string? map = NormalizeMapKey(Bot.Map?.Name);
+                    if (map != null && KnownSafeCells.TryGetValue(map, out var safe))
+                        Bot.Map.Jump(safe.Cell, safe.Pad, false);
+                    else
+                        Bot.Map.Jump("Enter", "Spawn", false);
                     WaitForSeconds(() => !Bot.Player.InCombat, 2);
                 }
                 Bot.Send.Packet($"%xt%zm%house%1%{Core.Username()}%");
@@ -1795,6 +1805,8 @@ public class CoreArmyFJ
         }
         finally
         {
+            Bot.Options.AggroMonsters = aggroWasOn;
+            Bot.Options.AggroAllMonsters = aggroAllWasOn;
             Bot.Combat.StopAttacking = attacksWereStopped;
         }
     }
