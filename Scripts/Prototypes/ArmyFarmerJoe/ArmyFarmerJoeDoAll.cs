@@ -17786,7 +17786,10 @@ public class ArmyFarmerJoeDoAll
                 core.EnsureAccept(Q);
                 core.EnsureComplete(Q);
                 if (!Needed())
+                {
                     core.Logger("Enhancement Unlocked: Vainglory");
+                    _forgeEnhancePending = true;
+                }
             });
     }
 
@@ -17860,7 +17863,10 @@ public class ArmyFarmerJoeDoAll
                 core.EnsureAccept(Q);
                 core.EnsureComplete(Q);
                 if (!Needed())
+                {
                     core.Logger("Enhancement Unlocked: Avarice");
+                    _forgeEnhancePending = true;
+                }
             });
     }
 
@@ -17955,7 +17961,10 @@ public class ArmyFarmerJoeDoAll
                 core.EnsureAccept(Q);
                 core.EnsureComplete(Q);
                 if (!Needed())
+                {
                     core.Logger("Enhancement Unlocked: Penitence");
+                    _forgeEnhancePending = true;
+                }
             });
     }
 
@@ -18037,7 +18046,10 @@ public class ArmyFarmerJoeDoAll
                 core.EnsureAccept(Q);
                 core.EnsureComplete(Q);
                 if (!Needed())
+                {
                     core.Logger("Enhancement Unlocked: Lament");
+                    _forgeEnhancePending = true;
+                }
             });
     }
 
@@ -19730,11 +19742,13 @@ public class ArmyFarmerJoeDoAll
         return !Bot.ShouldExit;
     }
 
-    // ForgeUnlock.HerosValiance split. 8741 only needs Gravelyn's DoomFire Token + ArchPaladin Armor
-    // (QuestData.json); the armor is a 100k gold buy after "Sacred Magic: Eden" (5470, wiki). The official
-    // also runs Fire Champion's Armor, DoT, Drakath, LoO and the Eternity Blade, which 8741 does not ask for,
-    // and returns early without the LoO chain (7165). The DoomFire Token bosses (Doom Overlord, Sepulchuroth,
+    // ForgeUnlock.HerosValiance split. 8741 takes Gravelyn's DoomFire Token + ArchPaladin Armor, and is only
+    // accepted while owning Eternity Blade, Dragon of Time, Fire Champion's Armor and Drakath the Eternal, after
+    // Lord of Order (7165) (QuestData.json; the 2026-12-28 run stopped here without them). ArchPaladin Armor is a
+    // 100k gold buy after "Sacred Magic: Eden" (5470, wiki). The DoomFire Token bosses (Doom Overlord, Sepulchuroth,
     // Shadow of the Past...) are synced fights, as in VDK (VDK's helm turn-in uses its token up).
+    // Drakath the Eternal needs 13 Dage's Scroll Fragment (daily) and BLoD: while they are missing, the rest is
+    // farmed and the turn-in waits for a later run, as Awescended does.
     private bool RunStep4AValianceMaterials(Func<bool> isValianceDone)
     {
         CoreBots core = CoreBots.Instance;
@@ -19841,13 +19855,251 @@ public class ArmyFarmerJoeDoAll
                     core.AddDrop("ArchPaladin Armor");
                     Adv.BuyItem("darkthronehub", 1303, "ArchPaladin Armor");
                 })
-            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            && RunValianceAcceptItems(P, Needed)
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed() || ValianceWaitsForDailies(),
+                () => !Needed() || ValianceWaitsForDailies(), () =>
             {
-                UnbankIfOwned("Gravelyn's DoomFire Token", "ArchPaladin Armor");
+                UnbankIfOwned("Gravelyn's DoomFire Token", "ArchPaladin Armor", "Eternity Blade", "Dragon of Time",
+                    "Fire Champion's Armor", "Drakath the Eternal");
                 core.EnsureAccept(Q);
                 core.EnsureComplete(Q);
                 if (!Needed())
+                {
                     core.Logger("Enhancement Unlocked: Hero's Valiance");
+                    _forgeEnhancePending = true;
+                }
+            });
+    }
+
+    private const string BlindingLight = "Blinding Light of Destiny";
+    private const string ScrollFragment = "Dage's Scroll Fragment";
+    private const int DrakathArmorToken = 60796; // Get Your Original Drakath's Armor
+    private const int DrakathArmorId = 25779;
+    private const int DrakathTheEternalId = 66885;
+
+    private bool ValianceWaitsForDailies()
+    {
+        CoreBots core = CoreBots.Instance;
+        bool Has(int id) => core.CheckInventory(id, 1, toInv: false);
+        return !core.isCompletedBefore(7165, log: false)
+            || (!Has(DrakathTheEternalId) && !Has(DrakathArmorId) && !Has(DrakathArmorToken)
+                && (!AweHas(BlindingLight) || !AweHas(ScrollFragment, 13)));
+    }
+
+    // Items 8741 only checks when it is accepted. Dragon of Time comes from Step 3B.
+    private bool RunValianceAcceptItems(string prefix, Func<bool> needed)
+    {
+        CoreBots core = CoreBots.Instance;
+        const int EternityBladeId = 23689;
+        bool HasBlade() => !needed() || core.CheckInventory(EternityBladeId, 1, toInv: false);
+
+        if (!RunCoordinatedCombatStep($"{prefix}_ETERNITY_BLADE", HasBlade, HasBlade, "Slugbutter", ClassType.Boss, () =>
+                {
+                    Bot.Quests.UpdateQuest(10, 159);
+                    core.AddDrop(EternityBladeId);
+                    core.EnsureAccept(3485);
+                    core.HuntMonster("towerofdoom10", "Slugbutter", "Eternity Blade");
+                    core.EnsureComplete(3485);
+                    Bot.Wait.ForPickup(EternityBladeId);
+                },
+                targetMap: "towerofdoom10",
+                beforeHelp: () => Bot.Quests.UpdateQuest(10, 159))
+            || !RunFireChampionsArmor($"{prefix}_FCA", needed)
+            || !RunDrakathTheEternal($"{prefix}_DTE", needed))
+            return false;
+
+        if (!Army.IsRehearsing && needed() && ValianceWaitsForDailies())
+            core.Logger("Hero's Valiance: waiting for daily-bound items (Lord of Order chain, Dage's Scroll Fragment x13 "
+                + "or BLoD metals). Skipping for today; a later run continues it.");
+        return !Bot.ShouldExit;
+    }
+
+    // Repeats a registered quest until the reward quantity is owned.
+    private void FarmQuestReward(int questId, string reward, int quant, Action kill)
+    {
+        CoreBots core = CoreBots.Instance;
+        UnbankIfOwned(reward);
+        core.AddDrop(reward);
+        try
+        {
+            core.RegisterQuests(questId);
+            while (!Bot.ShouldExit && !core.CheckInventory(reward, quant))
+                kill();
+        }
+        finally
+        {
+            core.CancelRegisteredQuests();
+        }
+    }
+
+    // FireChampionsArmor.cs split. Recipe (wiki): Polished DragonSlayer (30 Warfury Emblem, 30 Enchanted Scale,
+    // 30 Dragon Scale, 1M gold) + 60 Warfury Emblem, 125 Enchanted Scale, 10 Flame-Forged Metal, 13 Void Scale and
+    // 50 Gold Voucher 500k. The /wartraining story stops at 8203: the merge needs nothing after it.
+    private bool RunFireChampionsArmor(string prefix, Func<bool> needed)
+    {
+        CoreBots core = CoreBots.Instance;
+        const int DragonScaleId = 11475;
+        bool Need() => needed() && !core.CheckInventory(62570, 1, toInv: false);
+        bool NeedPolished() => Need() && !core.CheckInventory(58462, 1, toInv: false);
+        int Emblems() => NeedPolished() ? 90 : 60;
+        int Scales() => NeedPolished() ? 155 : 125;
+        long GoldNeeded() => !Need() ? 0
+            : (NeedPolished() ? 1_000_000L : 0) + Math.Max(0, 50 - OwnedQuantity("Gold Voucher 500k")) * 500_000L;
+
+        bool Fight(string step, string map, string monster, Func<bool> done, Action work, ClassType role = ClassType.Farm) =>
+            RunCoordinatedCombatStep($"{prefix}_{step}", done, done, monster, role, work, targetMap: map);
+
+        return RunSoloOkStep($"{prefix}_STORY", () => !Need() || core.isCompletedBefore(8203, log: false), () =>
+                {
+                    PrepareCombatLoadoutForArmy(ClassType.Solo);
+                    AISoW.Tyndarius(true);
+                })
+            && Fight("WARFURY_EMBLEM", "wartraining", "Warfury Soldier",
+                () => !Need() || AweHas("Warfury Emblem", Emblems()),
+                () => FarmQuestReward(8204, "Warfury Emblem", Emblems(),
+                    () => core.HuntMonster("wartraining", "Warfury Soldier", log: false)))
+            && Fight("ENCHANTED_SCALE", "dragontown", "Tempest Dracolich",
+                () => !Need() || AweHas("Enchanted Scale", Scales()),
+                () => FarmQuestReward(5294, "Enchanted Scale", Scales(),
+                    () => core.KillMonster("dragontown", "r4", "Right", "Tempest Dracolich", log: false)))
+            && Fight("DRAGON_SCALE", "lair", "*",
+                () => !NeedPolished() || core.CheckInventory(DragonScaleId, 30, toInv: false),
+                () =>
+                {
+                    core.AddDrop(DragonScaleId);
+                    while (!Bot.ShouldExit && !core.CheckInventory(DragonScaleId, 30))
+                        core.KillMonster("lair", "Hole", "Center", "*", log: false);
+                })
+            && Fight("FLAME_FORGED_METAL", "underworld", "Frozen Pyromancer",
+                () => !Need() || AweHas("Flame-Forged Metal", 10),
+                () => FarmQuestReward(6975, "Flame-Forged Metal", 10,
+                    () => core.HuntMonster("underworld", "Frozen Pyromancer", "Stolen Flame", log: false)),
+                ClassType.Boss)
+            && RunCoordinatedHuntStep($"{prefix}_VOID_SCALE", 0, "underlair", "ArchFiend DragonLord", "Void Scale", 13,
+                role: ClassType.Boss, beforeHunt: _ => TryEquipRank10ChaosSlayer(), isEnabled: Need)
+            && RunCoordinatedGoldStep($"{prefix}_GOLD", (int)GoldNeeded(), () => GoldNeeded() == 0)
+            && RunSoloOkStep($"{prefix}_BUY", () => !Need(), () =>
+            {
+                UnbankIfOwned("Warfury Emblem", "Enchanted Scale", "Flame-Forged Metal", "Void Scale",
+                    "Polished DragonSlayer", "Gold Voucher 500k");
+                if (NeedPolished())
+                    Adv.BuyItem("wartraining", 2035, "Polished DragonSlayer");
+                Adv.BuyItem("wartraining", 2035, "Fire Champion's Armor", shopItemID: 8759);
+            });
+    }
+
+    // EternalDrakathSet.cs split (8457): accept needs Drakath's Sword + Drakath Armor (3882, daily-bound).
+    private bool RunDrakathTheEternal(string prefix, Func<bool> needed)
+    {
+        CoreBots core = CoreBots.Instance;
+        const int DrakathsSwordId = 25286;
+        bool Need() => needed() && !core.CheckInventory(DrakathTheEternalId, 1, toInv: false);
+        bool HasArmor() => core.CheckInventory(DrakathArmorId, 1, toInv: false);
+        bool HasSword() => !Need() || core.CheckInventory(DrakathsSwordId, 1, toInv: false);
+        bool HasStars() => !Need() || AweHas("Star Fragment", 33);
+        bool HasShards() => !Need() || AweHas("Reality Shard", 200);
+
+        return RunDrakathArmorSteps(prefix, () => Need() && !HasArmor(), () => AweDrakathArmor.DrakathArmor())
+            && RunCoordinatedCombatStep($"{prefix}_SWORD", HasSword, HasSword, "Champion of Chaos", ClassType.Boss, () =>
+                {
+                    core.AddDrop(DrakathsSwordId);
+                    while (!Bot.ShouldExit && !core.CheckInventory(DrakathsSwordId))
+                        core.KillMonster("ultradrakath", "r1", "Left", "Champion of Chaos", log: false);
+                },
+                targetMap: "ultradrakath")
+            && RunSoloOkStep($"{prefix}_SPIRIT_ORB", () => !Need() || AweHas("Spirit Orb", 2000), () =>
+            {
+                SetClass(ClassType.Farm);
+                WithSoloClassPinnedToCurrent(() => BLoD.SpiritOrb(2000));
+            })
+            && RunCoordinatedHuntStep($"{prefix}_CRYSTALLIZED_CHAOS", 0, "chaoslab", "Chaorrupted Moglin",
+                "Crystallized Chaos", 800, role: ClassType.Farm, cell: "r3", pad: "Center", isEnabled: Need)
+            && RunSoloOkStep($"{prefix}_STAR_STORY", () => HasStars() || AweHas("SuperNova Badge"), () =>
+            {
+                PrepareCombatLoadoutForArmy(ClassType.Solo);
+                WithSoloClassPinnedToCurrent(() => AweStarSinc.StarSincQuests());
+            })
+            && RunCoordinatedCombatStep($"{prefix}_STAR_FRAGMENT", HasStars, HasStars, "Living Star", ClassType.Farm, () =>
+                {
+                    UnbankIfOwned("SuperNova Badge", "Living Star Defeated");
+                    core.AddDrop("Living Star Defeated");
+                    FarmQuestReward(4413, "Star Fragment", 33,
+                        () => core.HuntMonster("starsinc", "Living Star", "Living Star Defeated", 30, isTemp: false, log: false));
+                },
+                targetMap: "starsinc")
+            && RunCoordinatedHuntStep($"{prefix}_DEATHS_OVERSIGHT", 0, "shadowattack", "Death", "Death's Oversight", 5,
+                role: ClassType.Boss, cell: "Boss", pad: "Left", beforeHunt: _ => Bot.Quests.UpdateQuest(3799),
+                isEnabled: Need)
+            && RunCoordinatedCombatStep($"{prefix}_REALITY_SHARD", HasShards, HasShards, "Chaos Time Fairy", ClassType.Farm,
+                () => FarmQuestReward(8456, "Reality Shard", 200,
+                    () => core.HuntMonster("eternalchaos", "Chaos Time Fairy", "Preserved Chaos Fairy Wing", 5, log: false)),
+                targetMap: "eternalchaos")
+            && RunCoordinatedTurnInStep($"{prefix}_8457", () => !Need() || !HasArmor(), () => !Need() || !HasArmor(), () =>
+            {
+                UnbankIfOwned("Drakath's Sword", "Drakath Armor", "Spirit Orb", "Death's Oversight", "Crystallized Chaos",
+                    "Star Fragment", "Reality Shard");
+                core.AddDrop(DrakathTheEternalId);
+                core.EnsureAccept(8457);
+                core.EnsureComplete(8457);
+                Bot.Wait.ForPickup(DrakathTheEternalId);
+            });
+    }
+
+    // 3882 Build Drakath's Armor, then the /confrontation shop; shared by Hero's Valiance (Drakath Armor) and
+    // Awescended (Original Drakath Armor).
+    private bool _blodTriedThisRun;
+
+    private bool RunDrakathArmorSteps(string prefix, Func<bool> needArmor, Action buyArmor)
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+        bool NeedToken() => needArmor() && !core.CheckInventory(DrakathArmorToken, toInv: false);
+        bool NeedMats() => NeedToken() && AweHas(BlindingLight);
+
+        bool Solo(string step, Func<bool> done, Action work, ClassType loadout = ClassType.Solo) =>
+            RunSoloOkStep($"{prefix}_DRAKATH_{step}", done, () =>
+            {
+                PrepareCombatLoadoutForArmy(loadout);
+                work();
+            });
+
+        return Solo("BLOD", () => !NeedToken() || AweHas(BlindingLight) || _blodTriedThisRun, () =>
+                {
+                    // Weapon metals come from the Mine Crafting daily: when one is missing the official logs and
+                    // stops, so one try per run; a later run continues.
+                    _blodTriedThisRun = true;
+                    BLoD.BlindingLightOfDestiny(BLODMethod.Fewest_Hours);
+                }, F)
+            && Solo("CHAOS_REP", () => !NeedMats() || Farm.FactionRank("Chaos") >= 10, () => Farm.ChaosREP(), F)
+            && Solo("BLADE_OF_AWE", () => !NeedMats() || AweHas("Blade of Awe"), () => Farm.BladeofAweREP(6, true), F)
+            && RunSuppliesStep($"{prefix}_DRAKATH_UNI13", () => !NeedMats() || AweHas(Nation.Uni(13), 3),
+                () =>
+                {
+                    core.AddDrop(Nation.bagDrops);
+                    FarmNationSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3));
+                },
+                F)
+            && Solo("LE_CHOCOLAT", () => !NeedMats() || AweHas("Le Chocolat"),
+                () => Adv.BuyItem("hyperspace", 194, "Le Chocolat"))
+            && RunCoordinatedHuntStep($"{prefix}_DRAKATH_TREASURE_CHEST", 3882, "swordhavenundead", "*", "Treasure Chest",
+                100, role: F, cell: "Left", pad: "Right", isEnabled: NeedMats)
+            && RunCoordinatedHuntStep($"{prefix}_DRAKATH_FACE_OF_CHAOS", 3882, "ultradrakath", "Champion of Chaos",
+                "Face of Chaos", 1, role: ClassType.Boss, cell: "r1", pad: "Left", isEnabled: NeedMats)
+            && RunCoordinatedTurnInStep($"{prefix}_DRAKATH_3882",
+                () => !NeedMats() || !AweHas(ScrollFragment, 13),
+                () => !NeedMats() || !AweHas(ScrollFragment, 13), () =>
+                {
+                    UnbankIfOwned(BlindingLight, "Blade of Awe", "Face of Chaos", ScrollFragment, Nation.Uni(13),
+                        "Le Chocolat", "Treasure Chest");
+                    core.AddDrop(DrakathArmorToken);
+                    core.EnsureAccept(3882);
+                    core.EnsureComplete(3882);
+                    Bot.Wait.ForPickup(DrakathArmorToken);
+                })
+            && Solo("ARMOR_BUY", () => !needArmor() || !core.CheckInventory(DrakathArmorToken, toInv: false), () =>
+            {
+                UnbankIfOwned("Get Your Original Drakath's Armor");
+                buyArmor();
             });
     }
 
@@ -20073,7 +20325,10 @@ public class ArmyFarmerJoeDoAll
                         Adv.BuyItem("fiendshard", 2411, "Gluttonous Maw");
                     core.ChainComplete(9560);
                     if (QDone(9560))
+                    {
                         core.Logger("Enhancement Unlocked: Ravenous");
+                        _forgeEnhancePending = true;
+                    }
                 });
     }
 
@@ -20180,6 +20435,7 @@ public class ArmyFarmerJoeDoAll
     private static readonly HatchTheEgg AweHatch = new();
     private static readonly SepulchuresOriginalHelm AweSeppy = new();
     private static readonly DrakathArmorBot AweDrakathArmor = new();
+    private static readonly StarSinc AweStarSinc = new();
 
     private bool RunStep4AAwescended()
     {
@@ -20607,64 +20863,9 @@ public class ArmyFarmerJoeDoAll
             || !AweSolo("ARCH_DOOMKNIGHT", () => !AweNeed8042Item("Arch DoomKnight"), () => ADKCore.DoAll(true)))
             return false;
 
-        // ---- 8042: Original Drakath Armor (3882 Build Drakath's Armor, then /confrontation shop) ----
-        const string blod = "Blinding Light of Destiny";
-        const int drakathToken = 60796; // Get Your Original Drakath's Armor
-        bool NeedDrakath() =>
-            AweNeed8042Item("Original Drakath Armor") && !core.CheckInventory(drakathToken, toInv: false);
-        bool blodTried = false;
-        bool NeedDrakathMats() => NeedDrakath() && AweHas(blod);
-
-        if (!AweSolo("DRAKATH_BLOD", () => !NeedDrakath() || AweHas(blod) || blodTried, () =>
-                {
-                    // Weapon metals come from the Mine Crafting daily: when one is missing the official logs and
-                    // stops, so one try per run; a later run continues.
-                    blodTried = true;
-                    BLoD.BlindingLightOfDestiny(BLODMethod.Fewest_Hours);
-                }, F)
-            || !AweSolo("DRAKATH_CHAOS_REP", () => !NeedDrakathMats() || Farm.FactionRank("Chaos") >= 10,
-                () => Farm.ChaosREP(), F)
-            || !RunSuppliesStep("STEP4A_AWE_DRAKATH_UNI13", () => !NeedDrakathMats() || AweHas(Nation.Uni(13), 3),
-                () =>
-                {
-                    core.AddDrop(Nation.bagDrops);
-                    FarmNationSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3));
-                },
-                F)
-            || !AweSolo("DRAKATH_LE_CHOCOLAT", () => !NeedDrakathMats() || AweHas("Le Chocolat"),
-                () => Adv.BuyItem("hyperspace", 194, "Le Chocolat"))
-            || !AweHunt("DRAKATH_TREASURE_CHEST", NeedDrakathMats, 3882, "swordhavenundead", "*", "Treasure Chest", 100, F,
-                "Left", "Right")
-            || !AweHunt(
-                "DRAKATH_FACE_OF_CHAOS",
-                NeedDrakathMats,
-                3882,
-                "ultradrakath",
-                "Champion of Chaos",
-                "Face of Chaos",
-                1,
-                cell: "r1",
-                pad: "Left"
-            )
-            || !AweTurnIn("DRAKATH_3882", () => !NeedDrakathMats() || !AweHas("Dage's Scroll Fragment", 13), () =>
-                {
-                    UnbankIfOwned(blod, "Blade of Awe", "Face of Chaos", "Dage's Scroll Fragment", Nation.Uni(13),
-                        "Le Chocolat", "Treasure Chest");
-                    core.AddDrop(drakathToken);
-                    core.EnsureAccept(3882);
-                    core.EnsureComplete(3882);
-                    Bot.Wait.ForPickup(drakathToken);
-                })
-            || !AweSolo("DRAKATH_ARMOR_BUY",
-                () => !AweNeed8042Item("Original Drakath Armor") || !core.CheckInventory(drakathToken, toInv: false),
-                () =>
-                {
-                    UnbankIfOwned("Get Your Original Drakath's Armor");
-                    AweDrakathArmor.DrakathOriginalArmor();
-                }))
-            return false;
-
-        return true;
+        // ---- 8042: Original Drakath Armor ----
+        return RunDrakathArmorSteps("STEP4A_AWE", () => AweNeed8042Item("Original Drakath Armor"),
+            () => AweDrakathArmor.DrakathOriginalArmor());
     }
 
     private void AweDoValothsCannon()
@@ -20857,7 +21058,8 @@ public class ArmyFarmerJoeDoAll
     // Essence Fragments and The Divine Will, QuestData.json). The whole official call let each account run the
     // Void Aura bosses, the Blademaster bosses (Legion Lich Lord, Ultra Aeacus...) and Nulgath farms alone.
     // Now: Bones and NDW are Army group farms (Boss composition, like the ArchFiend Void Auras/Blood Gems),
-    // the scroll reuses the synced YnR steps. Awescended (official calls GetAwe) is not a requirement.
+    // the scroll reuses the synced YnR steps. 8821 only opens after Awe-scention (8042, same quest slot), which can
+    // wait for daily-bound items: then the materials are farmed and the turn-in waits for a later run.
     private bool RunStep4AElysiumMaterials(Func<bool> isElysiumDone)
     {
         CoreBots core = CoreBots.Instance;
@@ -20873,14 +21075,18 @@ public class ArmyFarmerJoeDoAll
             && RunGroupFarmStep($"{P}_ARCHFIEND_ESSENCE", ClassType.Boss,
                 () => !Needed() || Has("Archfiend Essence Fragment", 3),
                 () => NDW.NDWQuest(new[] { "Archfiend Essence Fragment" }, 3))
-            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed(), () => !Needed(), () =>
+            && RunCoordinatedTurnInStep($"{P}_TURNIN", () => !Needed() || !AweQDone(8042),
+                () => !Needed() || !AweQDone(8042), () =>
             {
                 UnbankIfOwned("Bones from the Void Realm", "Blademaster Sword Scroll", "Archfiend Essence Fragment",
                     "The Divine Will");
                 core.EnsureAccept(Q);
                 core.EnsureComplete(Q);
                 if (!Needed())
+                {
                     core.Logger("Enhancement Unlocked: Elysium");
+                    _forgeEnhancePending = true;
+                }
             });
     }
     #endregion Step 4A: Celestial Past & Elysium (coordinated)
@@ -21920,6 +22126,10 @@ public class ArmyFarmerJoeDoAll
         if (hasUnenhancedEquipped)
             return true;
 
+        // A new Forge enhancement was unlocked and is not on the gear yet.
+        if (_forgeEnhancePending)
+            return true;
+
         // Every class has its own predetermined enhancement kit (Lucky/Wizard/Healer/Forge/Awe).
         // Whenever the combat class or equipped gear changes, re-apply SmartEnhance for that class.
         if (!string.Equals(_lastSmartEnhancedClass, normalizedClass, StringComparison.OrdinalIgnoreCase))
@@ -21957,8 +22167,9 @@ public class ArmyFarmerJoeDoAll
 
         string normalizedClass = className.Trim();
         int cap = Math.Min(Bot.Player.Level, 100);
-        Adv.SmartEnhance(normalizedClass);
+        // Cleared first: tried once, a gear problem must not repeat it before every fight.
         _forgeEnhancePending = false;
+        Adv.SmartEnhance(normalizedClass);
         _lastSmartEnhancedClass = normalizedClass;
         _lastSmartEnhancedGearSignature = GetEquippedCombatGearSignature();
         _enhancedAtCapCache.Add($"{normalizedClass}:{cap}");
@@ -22978,8 +23189,6 @@ public class ArmyFarmerJoeDoAll
 
         return swaps;
     }
-
-    private bool HasPendingBoostGearUpgrade() => ResolveBestStaticBoostSwaps().Count > 0;
 
     private bool HasOwnedBoostWeaponAtLeast(double minDmgAll)
     {
