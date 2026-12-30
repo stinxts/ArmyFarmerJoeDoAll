@@ -20,6 +20,7 @@ using Skua.Core.Models;
 using Skua.Core.Models.Items;
 using Skua.Core.Models.Quests;
 using Skua.Core.Models.Shops;
+using Skua.Core.Models.Skills;
 using Skua.Core.Options;
 
 #nullable enable
@@ -4245,6 +4246,7 @@ public class CoreArmyFJ
         // instead of Solo/Support, so the account still ranking to 10 gets its kills much faster.
         if (string.Equals(NormalizeMapKey(Bot.Map?.Name), "icestormunder", StringComparison.OrdinalIgnoreCase))
             compositionType = ClassType.Farm;
+        SetSkillRole(compositionType);
 
         // Only equip/swap helper role class when there are actually live monsters in the target's cell.
         if (Bot.Monsters.CurrentMonsters.Any(m => m.Alive))
@@ -4611,6 +4613,117 @@ public class CoreArmyFJ
     #endregion Helper follow & combat
 
     #region Class skills
+    #region Chrono Fire! Loop rotations
+    // TEMPORARY (test, 2026-12-30): may be changed or removed. To remove it, delete this region, its calls
+    // (SetSkillRole, ApplyChronoRotation) and the "ChronoRotation" option in ArmyFarmerJoeDoAll.cs.
+    public enum ChronoRotation
+    {
+        Auto,
+        Ultra,
+        Atk,
+        Def,
+        Dodge,
+        FireLoopOnly,
+    }
+
+    private const string ChronoPluginName = "Chrono Fire! Loop";
+    private const int ChronoRank10Points = 302500;
+    private static readonly string[] ChronoClasses = { "Chrono ShadowHunter", "Chrono ShadowSlayer" };
+
+    // One "Base" set per class, kept in memory only. Skua has no Base set for these classes and falls back to
+    // Dodge, whose mana rules make the plugin refuse its own rotations (it then only loops Fire!).
+    private readonly Dictionary<string, AdvancedSkill> chronoSets = new(StringComparer.OrdinalIgnoreCase);
+    private ClassType skillRole = ClassType.Solo;
+    private string lastChronoRotation = string.Empty;
+
+    // Must match the plugin's own lists exactly: that is how it recognizes each rotation.
+    private static string ChronoSkillList(ChronoRotation rotation) =>
+        rotation switch
+        {
+            ChronoRotation.Ultra => "2|3|3|3|3|1|3|0|0|3|0|0|3|0|0|1|3|3|0|0|3|3|4|1",
+            ChronoRotation.Atk => "3|3|3|3|1|3|0|0|0|3|0|0|0|3|0|0|0|4|1|3|3|0|0|3|3|4|1",
+            ChronoRotation.Def => "2|3|3|3|3|1|3|0|0|3|0|0|3|0|0|4|1",
+            ChronoRotation.Dodge => "3|3|0|0|3|3|1|3|0|0|3|0|0|3|0|0|3|4|4|1",
+            _ => string.Empty,
+        };
+
+    /// <summary>What the account is about to fight: Farm uses Atk, anything else Ultra (option on Auto).</summary>
+    public void SetSkillRole(ClassType role)
+    {
+        skillRole = role;
+        // Before any equip, because Core.EquipClass starts the skills by itself.
+        foreach (string className in ChronoClasses)
+            ApplyChronoRotation(className);
+    }
+
+    // Puts the wanted rotation in Skua's skill sets, so AFJ and the official scripts load the same one.
+    // Returns the suffix of the rotation key ("" = normal Skua set).
+    private string ApplyChronoRotation(string className)
+    {
+        if (!ChronoClasses.Contains(className, StringComparer.OrdinalIgnoreCase))
+            return string.Empty;
+
+        try
+        {
+            ChronoRotation rotation = ResolveChronoRotation(className);
+            List<AdvancedSkill> sets = Ioc.Default.GetRequiredService<IAdvancedSkillContainer>().LoadedSkills;
+            chronoSets.TryGetValue(className, out AdvancedSkill? set);
+
+            if (rotation == ChronoRotation.FireLoopOnly)
+            {
+                if (set != null)
+                    sets.Remove(set);
+                return string.Empty;
+            }
+
+            if (set == null)
+            {
+                set = new AdvancedSkill(className, string.Empty, 250, ClassUseMode.Base, SkillUseMode.WaitForCooldown);
+                chronoSets[className] = set;
+            }
+            set.Skills = ChronoSkillList(rotation);
+            if (!sets.Contains(set))
+                sets.Insert(0, set);
+
+            string applied = $"{className}:{rotation}";
+            if (
+                applied != lastChronoRotation
+                && string.Equals(Bot.Player.CurrentClass?.Name, className, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                lastChronoRotation = applied;
+                Core.Logger($"{className}: using the {rotation} rotation of the '{ChronoPluginName}' plugin (temporary test feature, may be removed).", "ChronoRotation");
+            }
+            return $":{rotation}";
+        }
+        catch
+        {
+            // Skill sets or plugins not ready: Skua's normal set is used.
+            return string.Empty;
+        }
+    }
+
+    // FireLoopOnly without the plugin (Skua cannot play these lists) and below Rank 10 (skills still locked).
+    private ChronoRotation ResolveChronoRotation(string className)
+    {
+        if (Ioc.Default.GetRequiredService<IPluginManager>().GetContainer(ChronoPluginName) == null)
+            return ChronoRotation.FireLoopOnly;
+
+        InventoryItem? item = Bot.Inventory.Items.FirstOrDefault(i =>
+            i != null
+            && i.Category == ItemCategory.Class
+            && string.Equals(i.Name?.Trim(), className, StringComparison.OrdinalIgnoreCase)
+        );
+        if (item == null || item.Quantity < ChronoRank10Points)
+            return ChronoRotation.FireLoopOnly;
+
+        ChronoRotation choice = Bot.Config?.Get<ChronoRotation>("ChronoRotation") ?? ChronoRotation.Auto;
+        if (choice != ChronoRotation.Auto)
+            return choice;
+        return skillRole == ClassType.Farm ? ChronoRotation.Atk : ChronoRotation.Ultra;
+    }
+    #endregion Chrono Fire! Loop rotations
+
     public void StartClassSkills(string? className = null)
     {
         string resolvedClass = string.IsNullOrWhiteSpace(className)
@@ -4679,8 +4792,9 @@ public class CoreArmyFJ
             "ranger" => "Master Ranger",
             _ => resolvedClass,
         };
+        string chronoRotation = ApplyChronoRotation(resolvedClass);
         Bot.Skills.StartAdvanced(rotationClass, false, ClassUseMode.Base);
-        lastSkillRotationClass = resolvedClass;
+        lastSkillRotationClass = resolvedClass + chronoRotation;
     }
 
     public void EnsureSkillRotationActive()
@@ -4705,7 +4819,7 @@ public class CoreArmyFJ
 
             string rotationKey = isDoomKittenOverride
                 ? $"{currentClassName}:doomkitten"
-                : currentClassName;
+                : currentClassName + ApplyChronoRotation(currentClassName);
 
             if (
                 !Bot.Skills.TimerRunning

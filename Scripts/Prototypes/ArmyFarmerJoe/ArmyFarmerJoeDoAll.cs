@@ -201,6 +201,16 @@ public class ArmyFarmerJoeDoAll
                 + "Per-account Skua CBO 'DisableBestGear' is also respected automatically.",
             string.Empty
         ),
+        new Option<CoreArmyFJ.ChronoRotation>(
+            "ChronoRotation",
+            "[TEMPORARY TEST] Chrono ShadowHunter/Slayer Rotation",
+            "Temporary test feature: it may be changed or removed later.\n"
+                + "Needs the 'Chrono Fire! Loop' plugin and the class at Rank 10; without them the normal Skua skills are used.\n"
+                + "Auto: Atk on farm steps, Ultra on boss and solo steps.\n"
+                + "Ultra, Atk, Def, Dodge: always that rotation.\n"
+                + "FireLoopOnly: normal Skua skills, the plugin only repeats Fire!.",
+            CoreArmyFJ.ChronoRotation.Auto
+        ),
         CoreBots.Instance.SkipOptions,
     };
     #endregion Dependencies & Options
@@ -23396,6 +23406,7 @@ public class ArmyFarmerJoeDoAll
             _cboInitialized = true;
         }
         ApplyCurrentArmyRoomSettings();
+        Army.SetSkillRole(targetType);
 
         // Always use the standard Base mode from Skua's Advanced Skills Set
         core.SoloUseMode = ClassUseMode.Base;
