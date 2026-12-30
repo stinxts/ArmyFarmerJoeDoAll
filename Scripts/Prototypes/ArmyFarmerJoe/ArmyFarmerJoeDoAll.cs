@@ -117,7 +117,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly SwordMaster SM = new();
     // VDK chain pieces; types reach AFJ through the VerusDoomKnight.cs include.
     private static readonly CoreAOR AOR = new();
-    private static readonly ArchDoomKnight ADKCore = new();
     private static readonly TerminaTempleMerge TTMerge = new();
     private static readonly DoomPirateHaulMerge DPHMerge = new();
 
@@ -17185,7 +17184,7 @@ public class ArmyFarmerJoeDoAll
         // 9414 Necrotic Blade: five items, each an official sub-chain split below.
         if (!(RunVDKShadowReaperOfDoom(core, Need9414, Has, Fight, Solo)
             && RunVDKSepulchuresOriginalHelm(core, Need9414, Has, Fight, Solo)
-            && RunVDKArchDoomKnightHelm(core, Need9414, Has, Hunt, Fight, Solo, FarmMob)
+            && RunArchDoomKnightReward(core, Need9414, Has, Hunt, Fight, FarmMob)
             // Dragonlord of Evil (Termina Temple Merge, collector): Gold Voucher 25k x4, Termina Sigil x60, Void Aura
             // x60.
             && RunGroupFarmStep("STEP3C_VDK_9414_TERMINA_SIGIL", ClassType.Farm,
@@ -17292,7 +17291,7 @@ public class ArmyFarmerJoeDoAll
     // SepulchuresOriginalHelm.DoAll: with Sepulchure's DoomKnight Armor it is a plain buy; otherwise
     // Gravelyn's DoomFire Token (5455-5461) + Lore's Champion Seal (Royal ShadowScythe Blade, 1M gold) -> 6555.
     private bool RunVDKSepulchuresOriginalHelm(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
-        VDKFight fight, VDKStep solo)
+        VDKFight fight, VDKStep solo, string prefix = "STEP3C_VDK_9414")
     {
         bool HasHelm() => !need9414() || has("Sepulchure's Original Helm", 1);
         bool HasSDKA() => core.CheckInventory("Sepulchure's DoomKnight Armor", toInv: false);
@@ -17310,7 +17309,7 @@ public class ArmyFarmerJoeDoAll
 
         return solo("9414_SOH_SDKA_BUY", () => HasHelm() || !HasSDKA(),
                 () => core.BuyItem("shadowfall", 1642, "Sepulchure's Original Helm"))
-            && RunDoomFireTokenStories("STEP3C_VDK_9414_SOH", () => !HasHelm() && !HasSDKA())
+            && RunDoomFireTokenStories($"{prefix}_SOH", () => !HasHelm() && !HasSDKA())
             // Gravelyn's Blessing: 5455 with Necrotic Sword of Doom, else 5457 (Doom Overlord, necrodungeon 9, 666k
             // HP).
             && fight(
@@ -17358,7 +17357,7 @@ public class ArmyFarmerJoeDoAll
                     core.KillMonster("shadowrealmpast", "Enter", "Spawn", "*", "Empowered Essence", 13, isTemp: false);
                 },
                 ClassType.Farm)
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_SOH_DOOMFIRE_TOKEN",
+            && RunCoordinatedTurnInStep($"{prefix}_SOH_DOOMFIRE_TOKEN",
                 () => HasToken() || HasSDKA(),
                 () => HasToken() || HasSDKA(),
                 () =>
@@ -17380,7 +17379,7 @@ public class ArmyFarmerJoeDoAll
             && solo("9414_SOH_LORES_CHAMPION_SEAL",
                 () => HasHelm() || HasSDKA() || core.CheckInventory("Lore's Champion Seal", toInv: false),
                 () => core.BuyItem("shadowfall", 993, "Lore's Champion Seal"))
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_SOH_HELM",
+            && RunCoordinatedTurnInStep($"{prefix}_SOH_HELM",
                 HasHelm,
                 HasHelm,
                 () =>
@@ -17394,19 +17393,21 @@ public class ArmyFarmerJoeDoAll
                 });
     }
 
-    // ArchDoomKnight.AMeansToAnEnd(HelmOnly) with its prerequisites 6795-6797.
-    private bool RunVDKArchDoomKnightHelm(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
-        VDKHunt hunt, VDKFight fight, VDKStep solo, VDKFarmMob farmMob)
+    // ArchDoomKnight.AMeansToAnEnd for one 6798 reward, with its prerequisites 6795-6797. VDK takes the Helm (47838),
+    // Awe-scention's 8042 the armor (47836).
+    private bool RunArchDoomKnightReward(CoreBots core, Func<bool> need9414, Func<string, int, bool> has,
+        VDKHunt hunt, VDKFight fight, VDKFarmMob farmMob, string reward = "Arch DoomKnight Helm", int rewardId = 47838,
+        string prefix = "STEP3C_VDK_9414", string turnInStep = "6798_HELM")
     {
-        bool HasHelm() => !need9414() || has("Arch DoomKnight Helm", 1);
-        bool QuestOrHelm(int questId) => HasHelm() || core.isCompletedBefore(questId, log: false);
+        bool HasReward() => !need9414() || has(reward, 1);
+        bool QuestOrReward(int questId) => HasReward() || core.isCompletedBefore(questId, log: false);
 
         const int DrakathsSwordId = 25286; // free player version
-        bool Part(int questId, string item, int quant = 1) => QuestOrHelm(questId) || has(item, quant);
+        bool Part(int questId, string item, int quant = 1) => QuestOrReward(questId) || has(item, quant);
 
         // 6797: one boss per step; every item is permanent and turned in together.
         bool Lord(string step, string map, string item, Action kill, int quant = 1) =>
-            RunGroupFarmStep($"STEP3C_VDK_9414_ADK_6797_{step}", ClassType.Boss, () => Part(6797, item, quant), () =>
+            RunGroupFarmStep($"{prefix}_ADK_6797_{step}", ClassType.Boss, () => Part(6797, item, quant), () =>
             {
                 UnbankIfOwned(item);
                 core.AddDrop(item);
@@ -17421,8 +17422,8 @@ public class ArmyFarmerJoeDoAll
                 core.HuntMonster(map, monster, item, isTemp: false);
             });
 
-        return RunGroupFarmStep("STEP3C_VDK_9414_ADK_6795_EVIL_REP", ClassType.Farm,
-                () => QuestOrHelm(6795) || Farm.FactionRank("Evil") >= 7, () => Farm.EvilREP(7))
+        return RunGroupFarmStep($"{prefix}_ADK_6795_EVIL_REP", ClassType.Farm,
+                () => QuestOrReward(6795) || Farm.FactionRank("Evil") >= 7, () => Farm.EvilREP(7))
             && fight("9414_ADK_6795_UNDEAD_ENERGY", "battleunderb", "*", () => Part(6795, "Undead Energy", 1800),
                 () => Farm.BattleUnderB("Undead Energy", 1800), ClassType.Farm)
             && fight("9414_ADK_6795_HUMAN_SOULS", "noxustower", "*", () => Part(6795, "Human Souls", 500), () =>
@@ -17437,7 +17438,7 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureAccept(6795);
                     core.HuntMonster("lair", "Water Draconian", "Dragon Energy", 600, isTemp: false);
                 }, ClassType.Farm)
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_ADK_6795_TURNIN", () => QuestOrHelm(6795), () => QuestOrHelm(6795), () =>
+            && RunCoordinatedTurnInStep($"{prefix}_ADK_6795_TURNIN", () => QuestOrReward(6795), () => QuestOrReward(6795), () =>
                 {
                     UnbankIfOwned("Undead Energy", "Human Souls", "Dragon Energy");
                     core.AddDrop("Arch DoomKnight Cape");
@@ -17445,7 +17446,7 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureComplete(6795);
                     core.ToBank("Arch DoomKnight Cape");
                 })
-            && fight("9414_ADK_6796_DEATH", "shadowattack", "Death", () => QuestOrHelm(6796), () =>
+            && fight("9414_ADK_6796_DEATH", "shadowattack", "Death", () => QuestOrReward(6796), () =>
             {
                 core.AddDrop(
                     "Death's Power",
@@ -17472,8 +17473,8 @@ public class ArmyFarmerJoeDoAll
             && LordHunt("LIONFANG", "stormtemple", "Chaos Lord Lionfang", "Chaos Lionfang Armor", 2814)
             && LordHunt("ALTEON", "swordhavenfalls", "Chaos Lord Alteon", "Shorn Chaos King Crown")
             && Lord("XIANG", "mirrorportal", "Xiang Chaos", () => core.KillXiang("Xiang Chaos"))
-            && RunGroupFarmStep("STEP3C_VDK_9414_ADK_6797_DRAKATH", ClassType.Boss,
-                () => QuestOrHelm(6797) || core.CheckInventory(DrakathsSwordId, 1, toInv: false), () =>
+            && RunGroupFarmStep($"{prefix}_ADK_6797_DRAKATH", ClassType.Boss,
+                () => QuestOrReward(6797) || core.CheckInventory(DrakathsSwordId, 1, toInv: false), () =>
                 {
                     core.AddDrop(DrakathsSwordId);
                     core.EnsureAccept(6797);
@@ -17481,7 +17482,7 @@ public class ArmyFarmerJoeDoAll
                         core.HuntMonster("ultradrakath", "Champion of Chaos", log: false);
                 }, "ultradrakath")
             && LordHunt("IADOA", "timespace", "Chaos Lord Iadoa", "Chaorrupted Hourglass")
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_ADK_6797_TURNIN", () => QuestOrHelm(6797), () => QuestOrHelm(6797), () =>
+            && RunCoordinatedTurnInStep($"{prefix}_ADK_6797_TURNIN", () => QuestOrReward(6797), () => QuestOrReward(6797), () =>
                 {
                     UnbankIfOwned("Escherion's Helm", "Chaotic Power", "Legendary Sword of Dragon Control",
                         "Hanzamune Dragon Koi Blade", "Wolfwing Armor", "One Eyed Doll Breaker", "Ledgermayne", "Tibicenas",
@@ -17491,10 +17492,10 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureAccept(6797);
                     core.EnsureComplete(6797);
                 })
-            && farmMob("9414_ADK_DARKNESS_GEM", HasHelm, 6798, "shadowfallwar", "Skeletal Fire Mage",
+            && farmMob("9414_ADK_DARKNESS_GEM", HasReward, 6798, "shadowfallwar", "Skeletal Fire Mage",
                 "Ultimate Darkness Gem", 50)
             && fight("9414_ADK_UNDEAD_ENERGY", "battleunderb", "*",
-                () => HasHelm() || core.CheckInventory("Undead Energy", 2000, toInv: false),
+                () => HasReward() || core.CheckInventory("Undead Energy", 2000, toInv: false),
                 () =>
                 {
                     core.EnsureAccept(6798);
@@ -17502,35 +17503,35 @@ public class ArmyFarmerJoeDoAll
                 }, ClassType.Farm)
             && hunt(
                 "9414_ADK_ULTRA_VORDRED",
-                HasHelm,
+                HasReward,
                 6798,
                 "epicvordred",
                 "Ultra Vordred",
                 "(Necro) Scroll of Dark Arts",
                 2
             )
-            && hunt("9414_ADK_ULTRA_SEPULCHURE", HasHelm, 6798, "sepulchurebattle", "ULTRA Sepulchure", "Doom Heart", 1)
+            && hunt("9414_ADK_ULTRA_SEPULCHURE", HasReward, 6798, "sepulchurebattle", "ULTRA Sepulchure", "Doom Heart", 1)
             && hunt(
                 "9414_ADK_DARK_SEPULCHURE",
-                HasHelm,
+                HasReward,
                 6798,
                 "sepulchure",
                 "Dark Sepulchure",
                 "Dread Knight Cleaver",
                 1
             )
-            && hunt("9414_ADK_REAPER", HasHelm, 6798, "thevoid", "Reaper", "Reaper's Soul", 1)
-            && hunt("9414_ADK_DESOLICH", HasHelm, 6798, "Desolich", "Desolich", "Desolich's Undead Eye", 2)
-            // Choice reward: ask for the Helm (47838) explicitly instead of the default pick.
-            && RunCoordinatedTurnInStep("STEP3C_VDK_9414_ADK_6798_HELM", HasHelm, HasHelm, () =>
+            && hunt("9414_ADK_REAPER", HasReward, 6798, "thevoid", "Reaper", "Reaper's Soul", 1)
+            && hunt("9414_ADK_DESOLICH", HasReward, 6798, "Desolich", "Desolich", "Desolich's Undead Eye", 2)
+            // Choice reward: ask for the wanted item explicitly instead of the default pick.
+            && RunCoordinatedTurnInStep($"{prefix}_ADK_{turnInStep}", HasReward, HasReward, () =>
             {
                 Quest? data = TryLoadQuest(6798);
                 if (data?.Requirements != null)
                     UnbankIfOwned(data.Requirements.Select(r => r.Name).ToArray());
-                core.AddDrop("Arch DoomKnight Helm");
+                core.AddDrop(reward);
                 core.EnsureAccept(6798);
-                core.EnsureComplete(6798, 47838);
-                Bot.Wait.ForPickup("Arch DoomKnight Helm");
+                core.EnsureComplete(6798, rewardId);
+                Bot.Wait.ForPickup(reward);
             });
     }
 
@@ -21612,11 +21613,10 @@ public class ArmyFarmerJoeDoAll
     // Awe-scention (official Awescended.cs, 8035-8042 + /museum shop) split per component
     // (.agents/plans/awescended-split.md). Stories (J6, Bamboozle, Silver Exalted Paladin, Hatch the Egg) run one
     // quest per synced step and BLoD one material, kit or weapon per step; real bosses are synced Army fights.
-    // Seppy Helm and the ADK 6798 rewards come from VDK (fallbacks only).
+    // Seppy Helm and the Arch DoomKnight armor reuse VDK's steps (VDK itself takes the ADK Helm from 6798).
     // BLoD (Mine Crafting dailies); when they are missing, farm the rest and skip 8042 until a later run.
     private static readonly SEP AweSEP = new();
     private static readonly HatchTheEgg AweHatch = new();
-    private static readonly SepulchuresOriginalHelm AweSeppy = new();
     private static readonly DrakathArmorBot AweDrakathArmor = new();
     private static readonly StarSinc AweStarSinc = new();
 
@@ -22263,9 +22263,43 @@ public class ArmyFarmerJoeDoAll
         CoreBots core = CoreBots.Instance;
         const ClassType F = ClassType.Farm;
 
-        // ---- 8042: Seppy Helm / Arch DoomKnight (done by VDK; official fallbacks) ----
-        if (!AweSolo("SEPPY_HELM", () => !AweNeed8042Item("Sepulchure's Original Helm"), () => AweSeppy.DoAll())
-            || !AweSolo("ARCH_DOOMKNIGHT", () => !AweNeed8042Item("Arch DoomKnight"), () => ADKCore.DoAll(true)))
+        // ---- 8042: Sepulchure's Original Helm / Arch DoomKnight armor (VDK's steps, own objective names) ----
+        bool Fight(string step, string map, string helpMonster, Func<bool> done, Action work,
+            ClassType role = ClassType.Boss, Action? beforeHelp = null) =>
+            RunCoordinatedCombatStep($"STEP4A_AWE_{step.Replace("9414", "8042")}", done, done, helpMonster, role,
+                () =>
+                {
+                    if (!done())
+                        work();
+                },
+                targetMap: map, beforeHelp: beforeHelp);
+
+        bool Hunt(string step, Func<bool> skip, int questId, string map, string monster, string item, int quant,
+            int updateQuest = 0) =>
+            Fight(step, map, monster, () => skip() || AweHas(item, quant), () =>
+            {
+                if (updateQuest > 0)
+                    Bot.Quests.UpdateQuest(updateQuest);
+                core.EnsureAccept(questId);
+                core.AddDrop(item);
+                core.HuntMonster(map, monster, item, quant, isTemp: false);
+            });
+
+        bool Solo(string step, Func<bool> done, Action work) => AweSolo(step.Replace("9414", "8042"), done, work);
+
+        bool FarmMob(string step, Func<bool> skip, int questId, string map, string monster, string item, int quant) =>
+            AweSolo(step.Replace("9414", "8042"), () => skip() || AweHas(item, quant), () =>
+            {
+                core.EnsureAccept(questId);
+                core.AddDrop(item);
+                core.HuntMonster(map, monster, item, quant, isTemp: false);
+            }, F);
+
+        if (!Army.RunUnlessDone("STEP4A_AWE_8042_SOH", () => RunVDKSepulchuresOriginalHelm(core,
+                () => AweNeed8042Item("Sepulchure's Original Helm"), AweHas, Fight, Solo, "STEP4A_AWE_8042"))
+            || !Army.RunUnlessDone("STEP4A_AWE_8042_ADK", () => RunArchDoomKnightReward(core,
+                () => AweNeed8042Item("Arch DoomKnight"), AweHas, Hunt, Fight, FarmMob, "Arch DoomKnight", 47836,
+                "STEP4A_AWE_8042", "6798_ARMOR")))
             return false;
 
         // ---- 8042: Original Drakath Armor ----
