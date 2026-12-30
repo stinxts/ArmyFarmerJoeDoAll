@@ -21702,6 +21702,7 @@ public class ArmyFarmerJoeDoAll
     private static readonly string[] LegionRevenantSeatClasses =
     {
         "Legion Revenant",
+        "Archfiend",
         "Bard",
         "Troubador of Love",
         "Oracle",
