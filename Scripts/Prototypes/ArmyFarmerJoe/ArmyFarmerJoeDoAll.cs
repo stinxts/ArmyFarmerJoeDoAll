@@ -6765,6 +6765,167 @@ public class ArmyFarmerJoeDoAll
     #endregion Step 2C: Yokai story (coordinated)
 
     #region Step 2C: Forge Smite (coordinated)
+    // CoreSepulchure.ShadowfallRise, one quest per step (Forge Smite and Arcana Invoker).
+    private static CoordinatedStoryStep[] ShadowfallRiseSteps() => new CoordinatedStoryStep[]
+    {
+        new(6539, "noxustower", "Slimeskull", c => Story.KillQuest(6539, "noxustower", "Slimeskull")),
+        new(6540, "noxustower", "Doomwood Treeant", c => Story.KillQuest(6540, "noxustower", "Doomwood Treeant")),
+        new(
+            6541,
+            "noxustower",
+            "Sanguine Souleater",
+            c => Story.KillQuest(6541, "noxustower", "Sanguine Souleater")
+        ),
+        new(6542, "noxustower", "Lightguard Caster", c => Story.KillQuest(6542, "noxustower", "Lightguard Caster")),
+        new(6543, "noxustower", "Lightguard Caster", c => Story.KillQuest(6543, "noxustower", "Lightguard Caster")),
+        new(
+            6544,
+            "noxustower",
+            "Lightguard Caster",
+            c =>
+            {
+                c.EnsureAccept(6544);
+                c.GetMapItem(6018, 4, "noxustower");
+                c.HuntMonster("noxustower", "Lightguard Caster", "Lightguard Scroll", 4);
+                c.EnsureComplete(6544);
+            }
+        ),
+        new(6545, "noxustower", "Lightguard Wolf", c => Story.KillQuest(6545, "noxustower", "Lightguard Wolf")),
+        new(
+            6546,
+            "noxustower",
+            "Lightguard Paladin",
+            c => Story.KillQuest(6546, "noxustower", "Lightguard Paladin")
+        ),
+        new(
+            6547,
+            "noxustower",
+            "*",
+            c =>
+            {
+                c.EnsureAccept(6547);
+                c.HuntMonster("noxustower", "Slimeskull", "Necrotic Ooze", 3);
+                c.HuntMonster("noxustower", "Lightguard Caster", "Lightguard Armor", 4);
+                c.HuntMonster("noxustower", "Doomwood Treeant", "Arcane Energy", 3);
+                c.EnsureComplete(6547);
+            }
+        ),
+        new(6548, "noxustower", "*", c => Story.MapItemQuest(6548, "noxustower", 6019), isCombat: false),
+        new(6549, "noxustower", "*", c => Story.MapItemQuest(6549, "noxustower", 6020), isCombat: false),
+        new(
+            6550,
+            "noxustower",
+            "General Goldhammer",
+            c => Story.KillQuest(6550, "noxustower", "General Goldhammer"),
+            ClassType.Solo
+        ),
+        new(
+            6560,
+            "lightguardwar",
+            "Citadel Crusader",
+            c => Story.KillQuest(6560, "lightguardwar", "Citadel Crusader")
+        ),
+        new(
+            6561,
+            "lightguardwar",
+            "Citadel Crusader",
+            c => Story.KillQuest(6561, "lightguardwar", "Citadel Crusader")
+        ),
+        new(
+            6562,
+            "lightguardwar",
+            "Citadel Crusader",
+            c => Story.KillQuest(6562, "lightguardwar", "Citadel Crusader")
+        ),
+        new(6563, "lightguardwar", "Slimeskull", c => Story.KillQuest(6563, "lightguardwar", "Slimeskull")),
+        new(
+            6564,
+            "lightguardwar",
+            "Lightguard Engine",
+            c => Story.KillQuest(6564, "lightguardwar", "Lightguard Engine")
+        ),
+        new(
+            6565,
+            "lightguardwar",
+            "Scorching Flame",
+            c => Story.KillQuest(6565, "lightguardwar", "Scorching Flame")
+        ),
+        new(
+            6566,
+            "lightguardwar",
+            "Citadel Crusader",
+            c => Story.KillQuest(6566, "lightguardwar", "Citadel Crusader")
+        ),
+        new(
+            6567,
+            "lightguardwar",
+            "Sigrid Sunshield",
+            c => Story.KillQuest(6567, "lightguardwar", "Sigrid Sunshield"),
+            ClassType.Solo
+        ),
+        new(
+            6581,
+            "lumafortress",
+            "Invasive Shadow",
+            c =>
+            {
+                c.EnsureAccept(6581);
+                c.GetMapItem(6098, 8, "lumafortress");
+                c.HuntMonster("lumafortress", "Invasive Shadow", "Shadows Defeated", 8);
+                c.EnsureComplete(6581);
+            }
+        ),
+        new(
+            6582,
+            "lumafortress",
+            "Light Treeant",
+            c =>
+            {
+                c.EnsureAccept(6582);
+                c.GetMapItem(6099, 7, "lumafortress");
+                c.HuntMonster("lumafortress", "Light Treeant", "Glowmoss", 6);
+                c.EnsureComplete(6582);
+            }
+        ),
+        new(6583, "lumafortress", "Light Elemental", c => Story.KillQuest(6583, "lumafortress", "Light Elemental")),
+        new(
+            6584,
+            "lumafortress",
+            "Hapless Skeleton",
+            c => Story.KillQuest(6584, "lumafortress", "Hapless Skeleton")
+        ),
+        new(6585, "lumafortress", "Light Treeant", c => Story.KillQuest(6585, "lumafortress", "Light Treeant")),
+        new(
+            6586,
+            "lumafortress",
+            "Lightwing",
+            c =>
+            {
+                c.EnsureAccept(6586);
+                c.GetMapItem(6100, 1, "lumafortress");
+                c.HuntMonster("lumafortress", "Lightwing", "Brilliant Feather", 1);
+                c.EnsureComplete(6586);
+            }
+        ),
+        new(6587, "lumafortress", "*", c => Story.MapItemQuest(6587, "lumafortress", 6101), isCombat: false),
+        new(6588, "lumafortress", "Light Elemental", c => Story.KillQuest(6588, "lumafortress", "Light Elemental")),
+        new(6589, "lumafortress", "Living Shadow", c => Story.KillQuest(6589, "lumafortress", "Living Shadow")),
+        new(6590, "lumafortress", "Skeleton Minion", c => Story.KillQuest(6590, "lumafortress", "Skeleton Minion")),
+        new(
+            6591,
+            "lumafortress",
+            "Corrupted Luma",
+            c =>
+            {
+                c.EnsureAccept(6591);
+                c.KillMonster("lumafortress", "r4", "Left", "Corrupted Luma", "Luma Defeated");
+                c.EnsureComplete(6591);
+            },
+            ClassType.Solo
+        ),
+        new(6592, "lumafortress", "Light Elemental", c => Story.KillQuest(6592, "lumafortress", "Light Elemental")),
+    };
+
     private bool RunCoordinatedSmiteForge(string objectivePrefix)
     {
         CoreBots core = CoreBots.Instance;
@@ -6777,170 +6938,10 @@ public class ArmyFarmerJoeDoAll
             return false;
 
         bool IsShadowfallRiseDone() => IsSmiteDone() || core.isCompletedBefore(6592, log: false);
-        CoordinatedStoryStep[] shadowfallRiseSteps =
-        {
-            new(6539, "noxustower", "Slimeskull", c => Story.KillQuest(6539, "noxustower", "Slimeskull")),
-            new(6540, "noxustower", "Doomwood Treeant", c => Story.KillQuest(6540, "noxustower", "Doomwood Treeant")),
-            new(
-                6541,
-                "noxustower",
-                "Sanguine Souleater",
-                c => Story.KillQuest(6541, "noxustower", "Sanguine Souleater")
-            ),
-            new(6542, "noxustower", "Lightguard Caster", c => Story.KillQuest(6542, "noxustower", "Lightguard Caster")),
-            new(6543, "noxustower", "Lightguard Caster", c => Story.KillQuest(6543, "noxustower", "Lightguard Caster")),
-            new(
-                6544,
-                "noxustower",
-                "Lightguard Caster",
-                c =>
-                {
-                    c.EnsureAccept(6544);
-                    c.GetMapItem(6018, 4, "noxustower");
-                    c.HuntMonster("noxustower", "Lightguard Caster", "Lightguard Scroll", 4);
-                    c.EnsureComplete(6544);
-                }
-            ),
-            new(6545, "noxustower", "Lightguard Wolf", c => Story.KillQuest(6545, "noxustower", "Lightguard Wolf")),
-            new(
-                6546,
-                "noxustower",
-                "Lightguard Paladin",
-                c => Story.KillQuest(6546, "noxustower", "Lightguard Paladin")
-            ),
-            new(
-                6547,
-                "noxustower",
-                "*",
-                c =>
-                {
-                    c.EnsureAccept(6547);
-                    c.HuntMonster("noxustower", "Slimeskull", "Necrotic Ooze", 3);
-                    c.HuntMonster("noxustower", "Lightguard Caster", "Lightguard Armor", 4);
-                    c.HuntMonster("noxustower", "Doomwood Treeant", "Arcane Energy", 3);
-                    c.EnsureComplete(6547);
-                }
-            ),
-            new(6548, "noxustower", "*", c => Story.MapItemQuest(6548, "noxustower", 6019), isCombat: false),
-            new(6549, "noxustower", "*", c => Story.MapItemQuest(6549, "noxustower", 6020), isCombat: false),
-            new(
-                6550,
-                "noxustower",
-                "General Goldhammer",
-                c => Story.KillQuest(6550, "noxustower", "General Goldhammer"),
-                ClassType.Solo
-            ),
-            new(
-                6560,
-                "lightguardwar",
-                "Citadel Crusader",
-                c => Story.KillQuest(6560, "lightguardwar", "Citadel Crusader")
-            ),
-            new(
-                6561,
-                "lightguardwar",
-                "Citadel Crusader",
-                c => Story.KillQuest(6561, "lightguardwar", "Citadel Crusader")
-            ),
-            new(
-                6562,
-                "lightguardwar",
-                "Citadel Crusader",
-                c => Story.KillQuest(6562, "lightguardwar", "Citadel Crusader")
-            ),
-            new(6563, "lightguardwar", "Slimeskull", c => Story.KillQuest(6563, "lightguardwar", "Slimeskull")),
-            new(
-                6564,
-                "lightguardwar",
-                "Lightguard Engine",
-                c => Story.KillQuest(6564, "lightguardwar", "Lightguard Engine")
-            ),
-            new(
-                6565,
-                "lightguardwar",
-                "Scorching Flame",
-                c => Story.KillQuest(6565, "lightguardwar", "Scorching Flame")
-            ),
-            new(
-                6566,
-                "lightguardwar",
-                "Citadel Crusader",
-                c => Story.KillQuest(6566, "lightguardwar", "Citadel Crusader")
-            ),
-            new(
-                6567,
-                "lightguardwar",
-                "Sigrid Sunshield",
-                c => Story.KillQuest(6567, "lightguardwar", "Sigrid Sunshield"),
-                ClassType.Solo
-            ),
-            new(
-                6581,
-                "lumafortress",
-                "Invasive Shadow",
-                c =>
-                {
-                    c.EnsureAccept(6581);
-                    c.GetMapItem(6098, 8, "lumafortress");
-                    c.HuntMonster("lumafortress", "Invasive Shadow", "Shadows Defeated", 8);
-                    c.EnsureComplete(6581);
-                }
-            ),
-            new(
-                6582,
-                "lumafortress",
-                "Light Treeant",
-                c =>
-                {
-                    c.EnsureAccept(6582);
-                    c.GetMapItem(6099, 7, "lumafortress");
-                    c.HuntMonster("lumafortress", "Light Treeant", "Glowmoss", 6);
-                    c.EnsureComplete(6582);
-                }
-            ),
-            new(6583, "lumafortress", "Light Elemental", c => Story.KillQuest(6583, "lumafortress", "Light Elemental")),
-            new(
-                6584,
-                "lumafortress",
-                "Hapless Skeleton",
-                c => Story.KillQuest(6584, "lumafortress", "Hapless Skeleton")
-            ),
-            new(6585, "lumafortress", "Light Treeant", c => Story.KillQuest(6585, "lumafortress", "Light Treeant")),
-            new(
-                6586,
-                "lumafortress",
-                "Lightwing",
-                c =>
-                {
-                    c.EnsureAccept(6586);
-                    c.GetMapItem(6100, 1, "lumafortress");
-                    c.HuntMonster("lumafortress", "Lightwing", "Brilliant Feather", 1);
-                    c.EnsureComplete(6586);
-                }
-            ),
-            new(6587, "lumafortress", "*", c => Story.MapItemQuest(6587, "lumafortress", 6101), isCombat: false),
-            new(6588, "lumafortress", "Light Elemental", c => Story.KillQuest(6588, "lumafortress", "Light Elemental")),
-            new(6589, "lumafortress", "Living Shadow", c => Story.KillQuest(6589, "lumafortress", "Living Shadow")),
-            new(6590, "lumafortress", "Skeleton Minion", c => Story.KillQuest(6590, "lumafortress", "Skeleton Minion")),
-            new(
-                6591,
-                "lumafortress",
-                "Corrupted Luma",
-                c =>
-                {
-                    c.EnsureAccept(6591);
-                    c.KillMonster("lumafortress", "r4", "Left", "Corrupted Luma", "Luma Defeated");
-                    c.EnsureComplete(6591);
-                },
-                ClassType.Solo
-            ),
-            new(6592, "lumafortress", "Light Elemental", c => Story.KillQuest(6592, "lumafortress", "Light Elemental")),
-        };
-
         if (
             !RunCoordinatedStoryChain(
                 $"{objectivePrefix}_SR",
-                shadowfallRiseSteps,
+                ShadowfallRiseSteps(),
                 isEnabled: () => !IsShadowfallRiseDone()
             )
         )
@@ -16275,15 +16276,46 @@ public class ArmyFarmerJoeDoAll
         int mapItemId,
         string cell,
         string item,
-        int quant
+        int quant,
+        ClassType role = ClassType.Solo,
+        int mapItemQuant = 1
     ) =>
         new(questId, map, "*", c =>
         {
             c.EnsureAccept(questId);
-            c.GetMapItem(mapItemId, 1, map);
+            c.GetMapItem(mapItemId, mapItemQuant, map);
             c.KillMonster(map, cell, "Left", "*", item, quant);
             c.EnsureComplete(questId);
-        }, ClassType.Solo);
+        }, role);
+
+    // Monsters picked by MapID (same name in several cells). attackWithoutTarget as the official Eridani hunts.
+    private static CoordinatedStoryStep StoryMapIdHunt(
+        int questId,
+        string map,
+        ClassType role,
+        (int Id, int Quant)[]? mapItems,
+        bool attackWithoutTarget,
+        params (int MapId, string Item, int Quant)[] hunts
+    ) =>
+        new(questId, map, "*", c =>
+        {
+            c.EnsureAccept(questId);
+            foreach ((int id, int quant) in mapItems ?? Array.Empty<(int, int)>())
+                c.GetMapItem(id, quant, map);
+            bool previous = Bot.Options.AttackWithoutTarget;
+            if (attackWithoutTarget)
+                Bot.Options.AttackWithoutTarget = true;
+            try
+            {
+                foreach ((int mapId, string item, int quant) in hunts)
+                    c.HuntMonsterMapID(map, mapId, item, quant);
+            }
+            finally
+            {
+                Bot.Options.AttackWithoutTarget = previous;
+            }
+            c.EnsureComplete(questId);
+        }, role);
 
     private static (int, int)[] StoryItems(params int[] ids) => ids.Select(id => (id, 1)).ToArray();
 
@@ -16372,15 +16404,16 @@ public class ArmyFarmerJoeDoAll
                 StoryKill(9125, "manacradle", "The Mainyu", B));
     }
 
-    private bool RunAORSeaZones()
+    // CoreAOR.SunlightZone with the zones before it (same quest slot), one quest per synced step.
+    private bool RunSunlightZoneStory(string prefix, Func<bool> needed)
     {
-        CoreBots core = CoreBots.Instance;
         const ClassType F = ClassType.Farm;
         const ClassType B = ClassType.Boss;
+        bool Chain(string zone, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"{prefix}_{zone}", steps, needed);
 
         return
-            // ---- Age of Ruin: Termina Temple + the sea zones ----
-            AORChain("TERMINATEMPLE",
+            Chain("TERMINATEMPLE",
                 StoryHunt(
                     9213,
                     "terminatemple",
@@ -16395,7 +16428,7 @@ public class ArmyFarmerJoeDoAll
                     StoryItems(11628, 11629, 11630),
                     ("Clandestine Guard", "Guard Fought", 7)
                 ))
-            && AORChain("ASHRAY",
+            && Chain("ASHRAY",
                 StoryKill(9225, "ashray", "Kitefin Shark Bait"),
                 StoryHunt(9226, "ashray", F, StoryItems(11663, 11664), ("Ashray Fisherman", "Fisherman's Trident", 4)),
                 StoryKill(9227, "ashray", "Ghostly Eel"),
@@ -16406,7 +16439,7 @@ public class ArmyFarmerJoeDoAll
                 StoryHunt(9232, "ashray", F, StoryItems(11668), ("Stagnant Water", "Water Samples", 3)),
                 StoryMapItems(9233, "ashray", 11669, 11670),
                 StoryKill(9234, "ashray", "Seafoam Elemental", B))
-            && AORChain("SUNLIGHTZONE",
+            && Chain("SUNLIGHTZONE",
                 StoryKill(9242, "sunlightzone", "Blighted Water"),
                 StoryKill(9243, "sunlightzone", "Spectral Jellyfish"),
                 StoryHunt(9244, "sunlightzone", F, StoryItems(11705, 11706), ("Blighted Water", "Mopped Water", 6)),
@@ -16423,7 +16456,18 @@ public class ArmyFarmerJoeDoAll
                     ("Infernal Illusion", "Infernal Dispelled", 10)
                 ),
                 StoryHunt(9250, "sunlightzone", F, StoryItems(11713), ("Seraphic Illusion", "Seraph Dispelled", 10)),
-                StoryKill(9251, "sunlightzone", "Marine Snow", B))
+                StoryKill(9251, "sunlightzone", "Marine Snow", B));
+    }
+
+    private bool RunAORSeaZones()
+    {
+        CoreBots core = CoreBots.Instance;
+        const ClassType F = ClassType.Farm;
+        const ClassType B = ClassType.Boss;
+
+        return
+            // ---- Age of Ruin: Termina Temple + the sea zones ----
+            RunSunlightZoneStory("STEP3C_AOR", AORNeeded)
             && AORChain("TWILIGHTZONE",
                 StoryKill(9258, "twilightzone", "Whale Louse"),
                 StoryKill(9259, "twilightzone", "Polymelia Lamprey"),
@@ -18861,10 +18905,9 @@ public class ArmyFarmerJoeDoAll
     // ingredient (.agents/plans/ai-split.md): 21 tarot cards merged in /arcana (shop 2434), recipes from the wiki
     // (Arcana Invoker Resource Shop; the Arcana's Debris route needs weekly Ultra insignias, left out like the
     // official). Each ingredient is one objective: boss drops in a shared room with the Boss composition, mob farms
-    // with Farm, merge-shop items through the official merge (solo with helpers). Stories run the official method.
+    // with Farm, merge-shop items through the official merge (solo with helpers). Stories: one quest per synced step.
     private static readonly GooseMerge AIGooseMerge = new();
     private static readonly BrightForestMerge AIBrightForestMerge = new();
-    private static readonly CoreSoC AISoC = new();
     private static readonly CoreSoW AISoW = new();
     private static readonly DoomLegacyMerge AIDoomLegacyMerge = new();
     private static readonly CelestialChallengerMerge AICelestialChallengerMerge = new();
@@ -18879,11 +18922,6 @@ public class ArmyFarmerJoeDoAll
     private static readonly ShadowMerge AIShadowMerge = new();
     private static readonly ThirdspellMerge AIThirdspellMerge = new();
     private static readonly PotionBuyer AIPotionBuyer = new();
-    private static readonly CoreAstravia AIAstravia = new();
-    private static readonly CoreShadowofDoom AIShadowofDoom = new();
-    private static readonly FableForest AIFableForest = new();
-    private static readonly VoidRefuge AIVoidRefuge = new();
-    private static readonly CoreSepulchure AISepulchureSaga = new();
 
     private static readonly string[] ArcanaCards =
     {
@@ -18909,18 +18947,13 @@ public class ArmyFarmerJoeDoAll
 
         // Loaded in one batch for the done checks below (one at a time they take about 1s each).
         if (AINeedAny())
-            CoreBots.Instance.EnsureLoad(
-                9693, 9694, 9695, 9696, 9697, 8733, 9427, 9443, 9920, 9943, 9964, 3313, 9251, 6342, 6353, 6408, 6592,
-                9531, 7698, 7699, 7710, 7711, 7736, 7737, 7766, 7767, 7768
-            );
+            CoreBots.Instance.EnsureLoad(9693, 9694, 9695, 9696, 9697, 7768);
 
-        // Stories already run in this pass (see AIStoryStep).
-        HashSet<string> storiesRun = new();
         if (
-            !Army.RunUnlessDone("STEP4A_AI_STORIES", () => RunAIStoriesAndFool(storiesRun))
-            || !Army.RunUnlessDone("STEP4A_AI_CARDS_1_TO_5", () => RunAICards1To5(storiesRun))
+            !Army.RunUnlessDone("STEP4A_AI_STORIES", RunAIStoriesAndFool)
+            || !Army.RunUnlessDone("STEP4A_AI_CARDS_1_TO_5", RunAICards1To5)
             || !Army.RunUnlessDone("STEP4A_AI_CARDS_6_TO_11", RunAICards6To11)
-            || !Army.RunUnlessDone("STEP4A_AI_CARDS_12_TO_16", () => RunAICards12To16(storiesRun))
+            || !Army.RunUnlessDone("STEP4A_AI_CARDS_12_TO_16", RunAICards12To16)
             || !Army.RunUnlessDone("STEP4A_AI_CARDS_17_TO_21", RunAICards17To21)
         )
             return false;
@@ -18947,15 +18980,6 @@ public class ArmyFarmerJoeDoAll
             PrepareCombatLoadoutForArmy(loadout);
             work();
         });
-
-    // Stories: official method once per run. lastQuests are the quests the official method itself checks to
-    // return early: with all of them done a restart skips the story instead of changing class and running it again.
-    private bool AIStoryStep(HashSet<string> storiesRun, string step, int[] lastQuests, Func<bool> needed, Action story) =>
-        AISolo(step, () => !needed() || storiesRun.Contains(step) || lastQuests.All(AIQDone), () =>
-        {
-            storiesRun.Add(step);
-            story();
-        }, ClassType.Farm);
 
     // One ingredient of one card: farmed in the shared room until this account has the quantity.
     private bool AIIng(int card, string key, string item, int quant, ClassType role, string? map, Action farm) =>
@@ -19054,17 +19078,447 @@ public class ArmyFarmerJoeDoAll
         );
     }
 
-    private bool RunAIStoriesAndFool(HashSet<string> storiesRun)
+    // CoreAstravia (all arcs), one quest per synced step. The World only needs First Observatory and Genesis Garden,
+    // but the Darkon currencies of card 21 run the earlier arcs. 8641 shares its slot value with 8640: left out.
+    private bool RunAstraviaStory(string prefix, Func<bool> needed)
+    {
+        const ClassType F = ClassType.Farm;
+        const ClassType B = ClassType.Boss;
+        bool Chain(string arc, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"{prefix}_{arc}", steps, needed);
+
+        return
+            Chain("ERIDANI",
+                StoryHunt(7769, "eridani", F, StoryItems(7783), ("Maggot-Like Creature", "Creature Slain", 2)),
+                StoryCellHunt(7770, "eridani", F, ("Enter", "Spawn", "Maggot-Like Creature", "Dress Scraps", 5)),
+                StoryCellHunt(7771, "eridani", F, ("r10", "Right", "Rat-Like Creature", "Rats Exterminated", 5)),
+                StoryCellHunt(7772, "eridani", F, ("r10", "Right", "Bat-Like Creature", "Meat Cuts", 5)),
+                StoryKill(7773, "eridani", "Wolf-Like Creature"),
+                StoryMapIdHunt(7774, "eridani", F, StoryItems(7784), false, (3, "Rat-Like Creature Slain", 1),
+                    (13, "Bat-Like Creature Slain", 1), (1, "Maggot-Like Creatures Slain", 2)),
+                StoryHunt(7775, "eridani", F, StoryItems(7785), ("Wolf-Like Creature", "Wolf-Like Creature Slain", 2)),
+                StoryMapIdHunt(7776, "eridani", F, null, true, (8, "Creature 15 Hunted", 1),
+                    (11, "Creature 16 Hunted", 1), (5, "Creature 34 Hunted", 7)),
+                StoryMapIdHunt(7777, "eridani", F, null, true, (17, "Creature 30 Hunted", 1),
+                    (2, "Creature 31 Hunted", 1)),
+                StoryHunt(7778, "eridani", F, StoryItems(7786), ("Door", "Door", 1)),
+                StoryKill(7779, "eridani", "Creature 6", B))
+            && Chain("ASTRAVIA",
+                StoryKill(7993, "astravia", "Monstrous Dove"),
+                StoryKill(7994, "astravia", "Drago's Spy"),
+                StoryHunt(7995, "astravia", F, StoryItems(8264, 8265, 8266),
+                    ("Astravian Mercenary", "Greedy Mercenaries", 6)),
+                StoryCellHunt(7996, "astravia", F, ("r6", "Bottom", "Creature 27", "Creature 27 Slain", 8)),
+                StoryKill(7997, "astravia", "Creature 28"),
+                StoryKill(7998, "astravia", "Ti", B),
+                StoryKill(7999, "astravia", "Creature 27"),
+                StoryKill(8000, "astravia", "The Moon", B))
+            && Chain("ASTRAVIA_CASTLE",
+                StoryCellHunt(8247, "astraviacastle", F, ("r3", "Left", "*", "Key Pieces", 9)),
+                StoryCellMapHunt(8248, "astraviacastle", 8891, "r3", "Creatures Shoo'd", 6, F, 6),
+                StoryHunt(8249, "astraviacastle", F, new[] { (8892, 6) },
+                    ("Creature 20", "Transformed Guard Exterminated", 4)),
+                StoryCellMapHunt(8250, "astraviacastle", 8893, "r3", "Creatures Repelled", 9, F),
+                StoryCellMapHunt(8251, "astraviacastle", 8894, "r3", "Creatures Defeated", 6, F),
+                StoryKill(8252, "astraviacastle", "Creature 20"),
+                StoryKill(8253, "astraviacastle", "Astravian Royal Guard"),
+                StoryHunt(8254, "astraviacastle", F, new[] { (8895, 3) },
+                    ("Storage Spider", "Spiders Exterminated", 8)),
+                StoryMapItem(8255, "astraviacastle", 8896),
+                StoryKill(8256, "astraviacastle", "The Sun", B))
+            && Chain("ASTRAVIA_JUDGEMENT",
+                StoryMapItem(8386, "astraviajudge", 9275, 6),
+                StoryKill(8387, "astraviajudge", "Hand"),
+                StoryKill(8388, "astraviajudge", "Trumpeter"),
+                StoryCellHunt(8389, "astraviajudge", F, ("r4", "Left", "Juror", "Jurors Repelled", 9)),
+                StoryHunt(8390, "astraviajudge", F, StoryItems(9276), ("Trumpeter", "Horns Crushed", 9)),
+                StoryHunt(8391, "astraviajudge", F, new[] { (9277, 8) }, ("Hand", "Hands Impaled", 8)),
+                StoryKill(8392, "astraviajudge", "Trumpeter"),
+                StoryCellHunt(8393, "astraviajudge", F, ("r4", "Left", "Juror", "Jurors Shoved", 9)),
+                StoryHunt(8394, "astraviajudge", F, StoryItems(9278), ("Shades", "Shades Dispelled", 1)),
+                StoryKill(8395, "astraviajudge", "La", B))
+            && Chain("ERIDANI_PAST",
+                StoryMapItem(8521, "eridanipast", 9681),
+                StoryHunt(8522, "eridanipast", F, null, ("Bandit", "Bandit Defeated", 7), ("Dog", "Dog Defeated", 7)),
+                StoryMapItem(8523, "eridanipast", 9676, 8),
+                StoryKill(8524, "eridanipast", "Bandit"),
+                StoryHunt(8525, "eridanipast", F, StoryItems(9677), ("Bat", "Bat Swatted", 8)),
+                StoryMapItems(8526, "eridanipast", 9678, 9679),
+                StoryHunt(8527, "eridanipast", F, null, ("Bat", "Bat Wings", 8), ("Dog", "Dog Released", 8)),
+                StoryKill(8528, "eridanipast", "Bandit"),
+                StoryMapIdHunt(8529, "eridanipast", B, null, false, (18, "Paladin Dueled", 1)),
+                StoryHunt(8530, "eridanipast", F, StoryItems(9680), ("Bandit", "Bandit Remnants", 7)))
+            && Chain("ASTRAVIA_PAST",
+                StoryMapItems(8592, "astraviapast", 10017, 10018),
+                StoryKill(8593, "astraviapast", "Astravian Soldier"),
+                StoryMapItem(8594, "astraviapast", 10019, 7),
+                StoryKill(8595, "astraviapast", "Panicked Citizen"),
+                StoryHunt(8596, "astraviapast", F, StoryItems(10020), ("Astravian Soldier", "Soldiers Disciplined", 8)),
+                StoryKill(8597, "astraviapast", "Regulus", B),
+                StoryKill(8598, "astraviapast", "Titania", B),
+                StoryKill(8599, "astraviapast", "Aurola", B),
+                StoryMapItem(8600, "astraviapast", 10021),
+                StoryKill(8601, "astraviapast", "Forsaken Husk", B))
+            && Chain("FIRST_OBSERVATORY",
+                StoryMapItem(8630, "firstobservatory", 10083),
+                StoryKill(8631, "firstobservatory", "Astra Scorpio"),
+                StoryKill(8632, "firstobservatory", "Astra Leo"),
+                StoryHunt(8633, "firstobservatory", F, StoryItems(10084), ("Ancient Turret", "Turrets Destroyed", 8)),
+                StoryMapItem(8634, "firstobservatory", 10085),
+                StoryKill(8635, "firstobservatory", "Ancient Creature"),
+                StoryMapItems(8636, "firstobservatory", 10086, 10087),
+                StoryHunt(8637, "firstobservatory", F, null,
+                    ("Ancient Turret", "Turret Parts", 5), ("Ancient Creature", "Creature Limbs", 5)),
+                StoryMapItems(8638, "firstobservatory", 10088, 10089),
+                StoryMapItem(8639, "firstobservatory", 10090),
+                StoryKill(8640, "firstobservatory", "Empress’ Finger", B))
+            && Chain("GENESIS_GARDEN",
+                StoryMapItem(8678, "genesisgarden", 10196, 6),
+                StoryKill(8679, "genesisgarden", "Drago's Soldier"),
+                StoryMapItems(8680, "genesisgarden", 10197, 10198, 10199),
+                StoryKill(8681, "genesisgarden", "Drago's Soldier"),
+                StoryMapItems(8682, "genesisgarden", 10200, 10201),
+                StoryMapItem(8683, "genesisgarden", 10202, 5),
+                StoryHunt(8684, "genesisgarden", F, null,
+                    ("Ancient Creature", "Creature Sample", 8), ("Plant Beast", "Beast Sample", 8)),
+                StoryHunt(8685, "genesisgarden", F, StoryItems(10203), ("Ancient Turret", "Machine Parts", 8)),
+                StoryKill(8686, "genesisgarden", "Undead Humanoid"),
+                StoryKill(8687, "genesisgarden", "Ancient Mecha", B))
+            && Chain("THE_WORLD",
+                StoryMapItem(8723, "theworld", 10289),
+                StoryKill(8724, "theworld", "Nothingness"),
+                StoryKill(8725, "theworld", "Re", B),
+                StoryKill(8726, "theworld", "Fa", B),
+                StoryKill(8727, "theworld", "Ti", B),
+                StoryKill(8728, "theworld", "So", B),
+                StoryKill(8729, "theworld", "Nothingness"),
+                StoryKill(8730, "theworld", "So", B),
+                StoryKill(8731, "theworld", "So", B),
+                StoryKill(8732, "theworld", "Darkon", B),
+                StoryMapIdHunt(8733, "theworld", B, null, false, (12, "Encore Darkon Defeated", 1)));
+    }
+
+    // CoreShadowofDoom.DoAll, one quest per synced step. 9443 shares its slot value with 9442 and is farmed later
+    // (Ouroboros Scale); 9939 is skipped like the official.
+    private bool RunShadowOfDoomStory(string prefix, Func<bool> needed)
+    {
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+        const ClassType B = ClassType.Boss;
+        bool Chain(string arc, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"{prefix}_{arc}", steps, needed);
+
+        return
+            Chain("SHADOW_BATTLEON",
+                StoryKill(9422, "shadowbattleon", "Doomed Beast", S),
+                StoryKill(9423, "shadowbattleon", "Doomed Beast", S),
+                StoryKill(9424, "shadowbattleon", "Possessed Armor", S),
+                StoryKill(9425, "shadowbattleon", "Ouro Spawn", S),
+                StoryKill(9426, "shadowbattleon", "Tainted Wraith", S),
+                StoryKill(9427, "shadowbattleon", "Mysterious Stranger", B))
+            && Chain("CAMLAN",
+                StoryKill(9433, "camlan", "Possessed Armor", S),
+                StoryHunt(9434, "camlan", S, StoryItems(12249, 12250), ("Ouro Spawn", "Serpent Tongue", 5)),
+                StoryHunt(9435, "camlan", S, StoryItems(12251),
+                    ("Ouro Spawn", "Veiny Scale", 3), ("Possessed Armor", "Black Steel", 3)),
+                StoryKill(9436, "camlan", "Tainted Wraith", S),
+                StoryMapItems(9437, "camlan", 12252, 12253, 12254),
+                StoryKill(9438, "camlan", "Doomed Elf", S),
+                StoryHunt(9439, "camlan", S, StoryItems(12255, 12256), ("Ouro Spawn", "Spawn Eye", 2)),
+                StoryKill(9440, "camlan", "Doomed Elf", S),
+                StoryHunt(9441, "camlan", B, null,
+                    ("Bellona", "Crushed Light Pendant", 1), ("Sleih", "Cracked Light Crystal", 1)),
+                StoryKill(9442, "camlan", "Metamorphosis Maw", B))
+            && Chain("LOTUS_TOMB",
+                StoryQuestHunt(9912, "lotustomb", "Doomed Elf", S),
+                StoryHunt(9913, "lotustomb", S, StoryItems(13731), ("Umbral Armor", "Umbral Helmet", 6)),
+                StoryHunt(9914, "lotustomb", S, null,
+                    ("Umbral Armor", "Umbral Steel", 3), ("Doomed Elf", "Doomed Veins", 1)),
+                StoryQuestHunt(9915, "lotustomb", "Umbral Serpent"),
+                StoryMapItems(9916, "lotustomb", 13732, 13733),
+                StoryQuestHunt(9917, "lotustomb", "Umbral Tomb Hound"),
+                StoryMapItemSet(9918, "lotustomb", (13734, 1), (13735, 6)),
+                StoryHunt(9919, "lotustomb", F, null,
+                    ("Umbral Serpent", "Chaorrupted Scale", 6), ("Umbral Tomb Hound", "Chaorrupted Stone", 9)),
+                StoryQuestHunt(9920, "lotustomb", "Apophis Chantress", B))
+            && Chain("SHADOW_DUAT",
+                StoryQuestHunt(9938, "shadowduat", "Umbral Serpent", S),
+                StoryQuestHunt(9940, "shadowduat", "Umbral Sphinx", S),
+                StoryQuestHunt(9941, "shadowduat", "Royal Umbral Guard", S),
+                StoryQuestHunt(9942, "shadowduat", "Apophis Chantress", B),
+                StoryQuestHunt(9943, "shadowduat", "DoomKnight Dryden", B))
+            && Chain("HIDDEN_DUAT",
+                StoryHunt(9955, "hiddenduat", S, StoryItems(13812), ("Umbral Sphinx", "Sphinx's Tail", 9)),
+                StoryQuestHunt(9956, "hiddenduat", "Umbral Royal Guard", S),
+                StoryMapItems(9957, "hiddenduat", 13813, 13814),
+                StoryHunt(9958, "hiddenduat", S, null,
+                    ("Umbral Sphinx", "Umbral Sphinx Resin", 3), ("Umbral Royal Guard", "Guard's Stomach", 3)),
+                StoryHunt(9959, "hiddenduat", S, StoryItems(13815), ("Royal Mummy", "Royal Bandages", 18)),
+                StoryQuestHunt(9960, "hiddenduat", "Anubian Overseer", S),
+                StoryMapItems(9961, "hiddenduat", 13816, 13817),
+                StoryHunt(9962, "hiddenduat", S, StoryItems(13818),
+                    ("Anubian Overseer", "Anubian Crest", 3), ("Royal Mummy", "Mummy's Canopic Jar", 12)),
+                StoryQuestHunt(9963, "hiddenduat", "Pharaoh Neith", B),
+                StoryQuestHunt(9964, "hiddenduat", "Umbral Chaos", B));
+    }
+
+    // FableForest.StoryLine, one quest per synced step.
+    private bool RunFableForestStory(string prefix, Func<bool> needed)
+    {
+        const string M = "fableforest";
+        return RunCoordinatedStoryChain($"{prefix}_FABLE_FOREST", new[]
+        {
+            StoryKill(3300, "greendragon", "Greenguard Dragon", ClassType.Boss),
+            StoryMapItem(3301, M, 2425),
+            StoryKill(3302, M, "Fire Elemental"),
+            StoryKill(3304, M, "Bloodwolf"),
+            StoryKill(3305, M, "Water Elemental"),
+            StoryKill(3306, M, "Aqueevil"),
+            StoryKill(3307, M, "Earth Elemental"),
+            StoryKill(3308, M, "Undead Satyr"),
+            StoryKill(3309, M, "Wind Elemental"),
+            StoryKill(3310, M, "Forest Fury"),
+            StoryMapItem(3311, M, 2424),
+            StoryKill(3313, M, "Forest Guardian", ClassType.Boss),
+        }, needed);
+    }
+
+    // CoreSepulchure.CompleteSS, one quest per synced step. 6381 (Dethrix cutscene) is left out: the official never
+    // completes it (inverted check) and 6382 starts another quest slot.
+    private bool RunSepulchureSagaStory(string prefix, Func<bool> needed)
+    {
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+        const ClassType B = ClassType.Boss;
+        bool Chain(string arc, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"{prefix}_{arc}", steps, needed);
+
+        // Alden (6332-6342) and Lynaria (6343-6353) are the same eleven quests in two quest slots.
+        CoordinatedStoryStep[] GardeSteps(int first, int chooseItem) => new[]
+        {
+            StoryMapItem(first, "scarsgarde", chooseItem),
+            StoryHunt(first + 1, "scarsgarde", F, new[] { (5864, 6) }, ("VenomWing", "VenomWing Slain", 6)),
+            StoryKill(first + 2, "scarsgarde", "Garde Grif"),
+            StoryHunt(first + 3, "scarsgarde", F, new[] { (5865, 5) }, ("Tree", "Tree Branch Obtained", 10)),
+            StoryHunt(first + 4, "scarsgarde", F, null,
+                ("Garde Watch", "Watch Slain", 5), ("Garde Pikeman", "Pike Slain", 5)),
+            StoryQuestHunt(first + 5, "scarsgarde", "Garde Watch"),
+            new CoordinatedStoryStep(first + 6, "scarsgarde", "*", c =>
+            {
+                c.EnsureAccept(first + 6);
+                c.KillMonster("scarsgarde", "r35", "Left", "Garde Knight", "Passcode A");
+                c.KillMonster("scarsgarde", "r35", "Left", "Garde Knight", "Passcode C");
+                c.KillMonster("scarsgarde", "r35", "Left", "Garde Pikeman", "Passcode B");
+                c.GetMapItem(5866, 1, "scarsgarde");
+                c.GetMapItem(5867, 1, "scarsgarde");
+                c.EnsureComplete(first + 6);
+            }),
+            StoryMapItemSet(first + 7, "scarsgarde", (5868, 8), (5869, 1)),
+            StoryHunt(first + 8, "scarsgarde", F, null,
+                ("Garde Knight", "Knight Slain", 10), ("Garde Pikeman", "Pike Slain", 5)),
+            StoryKill(first + 9, "scarsgarde", "Garde Captain", B),
+            StoryHunt(first + 10, "scarsgarde", F, null, ("Garde Knight", "Knight Slain", 3),
+                ("Garde Watch", "Watch Slain", 3), ("Garde Pikeman", "Pike Slain", 3)),
+        };
+
+        return
+            Chain("SCARSGARDE_ALDEN", GardeSteps(6332, 5860))
+            && Chain("SCARSGARDE_LYNARIA", GardeSteps(6343, 5861))
+            && Chain("VALLEY_OF_DOOM",
+                new CoordinatedStoryStep(6356, "valleyofdoom", "*",
+                    () => Story.BuyQuest(6356, "valleyofdoom", 1599, "Valen Gear", 1), isCombat: false),
+                StoryKill(6357, "valleyofdoom", "Shadow Imp"),
+                StoryKill(6358, "valleyofdoom", "Shadow Imp"),
+                StoryMapItem(6359, "valleyofdoom", 5873, 8),
+                StoryHunt(6360, "valleyofdoom", F, null,
+                    ("Shadow Beast", "Shadow Beasts Slain", 8), ("Shadow Person", "Shadow People Slain", 8)),
+                StoryKill(6361, "valleyofdoom", "Doom Guardian"),
+                StoryMapItem(6362, "valleyofdoom", 5872),
+                StoryCellHunt(6363, "valleyofdoom", F,
+                    ("r7", "Left", "Doom Star", "Doomstar Destroyed", 1),
+                    ("r7", "Left", "Doom Scythe", "Doomscythe Destroyed", 1),
+                    ("r7", "Left", "Doom Axe", "Doomaxe Destroyed", 1),
+                    ("r8", "Left", "Doom Blade", "Doom Blade Destroyed", 1),
+                    ("r8", "Left", "Doom Knight Armor", "Doom Knight Armor Destroyed", 1)),
+                StoryMapIdHunt(6364, "valleyofdoom", B, null, false, (25, "Doomknight Armor Defeated", 1)),
+                StoryMapItem(6365, "guardiantower", 5871),
+                StoryKill(6366, "guardiantower", "Slime"),
+                StoryKill(6367, "guardiantower", "Yargol Magebane", B),
+                StoryKill(6369, "valleyofdoom", "Shadow Imp"))
+            && Chain("EBONSLATE",
+                StoryMapItem(6370, "ebonslate", 5895),
+                StoryKill(6371, "ebonslate", "Mind Con-Troll"),
+                StoryKill(6372, "ebonslate", "Sp-Eye"),
+                StoryHunt(6373, "ebonslate", F, StoryItems(5896), ("Ebonslate Guard", "Ebonslate Guards Defeated", 2)),
+                StoryHunt(6374, "ebonslate", F, StoryItems(5897),
+                    ("Lycan Brute", "Lycan Brutes Defeated", 2), ("Lycan Brute", "Ebonslate Key", 1)),
+                StoryMapItem(6375, "ebonslate", 5898),
+                StoryKill(6376, "ebonslate", "Ebonslate Knight"),
+                StoryKill(6377, "ebonslate", "Mind Con-Troll"),
+                StoryMapItem(6378, "ebonslate", 5899),
+                StoryKill(6379, "ebonslate", "Ebonslate Knight"),
+                StoryKill(6380, "ebonslate", "Ebonslate Bruiser", B))
+            && Chain("GUARDIAN_TOWER",
+                StoryKill(6382, "guardiantowerb", "Slime"),
+                StoryKill(6383, "guardiantowerb", "Slime"),
+                StoryKill(6384, "guardiantowerb", "Yargol Magebane", B),
+                StoryKill(6385, "guardiantowerb", "Slime"),
+                StoryHunt(6386, "guardiantowerb", F, null,
+                    ("Guardian Selby", "Guardians Slain", 3), ("Guardian Garen", "Guardian Garen's Key", 1)),
+                StoryHunt(6387, "guardiantowerb", F, null,
+                    ("Guardian Garen", "Guardians Slain", 3), ("Guardian Selby", "Guardian Selby's Key", 1)),
+                StoryHunt(6388, "guardiantowerb", S, StoryItems(5901), ("Guardian Bolton", "Guardian Bolton Slain", 1)))
+            && Chain("EBON_DUNGEON",
+                StoryKill(6389, "ebondungeon", "Ebonslate Imp"),
+                StoryMapItem(6390, "ebondungeon", 5902),
+                StoryKill(6391, "ebondungeon", "Ebon Dungeon Guard"),
+                StoryKill(6392, "ebondungeon", "Elite Dungeon Guard"),
+                StoryMapItems(6393, "ebondungeon", 5903, 5904),
+                StoryKill(6394, "ebondungeon", "Dethrix", B),
+                StoryKill(6395, "ebondungeon", "Ebon Dungeon Guard"))
+            && Chain("DARK_PLANE",
+                StoryKill(6399, "alteonfight", "King Alteon", B),
+                StoryMapItem(6400, "alteonfight", 5910),
+                StoryKill(6401, "darkplane", "Shadow Beast"),
+                StoryKill(6402, "darkplane", "Guardian Knight"),
+                StoryKill(6403, "darkplane", "Light Spirit"),
+                StoryKill(6404, "darkplane", "Shadow Beast"),
+                StoryMapItem(6405, "darkplane", 5911),
+                StoryKill(6406, "darkplane", "Guardian Knight"),
+                StoryKill(6407, "darkplane", "Victorious", B),
+                StoryKill(6408, "darkplane", "Shadow Beast"))
+            && Chain("SHADOWFALL_RISE", ShadowfallRiseSteps());
+    }
+
+    // CoreSoC.CompleteCoreSoC up to the ShadowFlame Dragon (7767), one quest per synced step. Quests that share the
+    // slot value of the one before (7688, 7700, 7712, 7738, 7750) are optional repeats: left out.
+    private bool RunShadowsOfChaosStory(string prefix, Func<bool> needed)
+    {
+        const ClassType F = ClassType.Farm;
+        const ClassType S = ClassType.Solo;
+        const ClassType B = ClassType.Boss;
+        bool Chain(string arc, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"{prefix}_{arc}", steps, needed);
+
+        return
+            Chain("SHADOW_WAR",
+                new CoordinatedStoryStep(6846, "shadowwar", "Shadowflame Slasher",
+                    () => Story.KillQuest(6846, "shadowwar", "Shadowflame Slasher", GetReward: false)),
+                new CoordinatedStoryStep(6847, "shadowwar", "Seed Spitter",
+                    () => Story.KillQuest(6847, "shadowwar", "Seed Spitter", GetReward: false)),
+                StoryHunt(6848, "shadowwar", F, null, ("Shadowflame Slasher", "Mega Shadow Medal", 3)),
+                StoryHunt(6849, "shadowwar", F, null, ("Umbral Goo", "Shadow Samples", 5)),
+                StoryCellHunt(6850, "shadowwar", F, ("r2", "Left", "*", "Shadow Medal", 5)),
+                StoryHunt(6851, "shadowwar", F, null, ("Shadowflame Scout", "Useful Clue", 3)),
+                // The turn-in sends the account back to /shadowwar in a cutscene cell: leave it like the official.
+                new CoordinatedStoryStep(6852, "malgor", "Malgor", c =>
+                {
+                    bool previous = Bot.Options.AttackWithoutTarget;
+                    Bot.Options.AttackWithoutTarget = true;
+                    try
+                    {
+                        c.EnsureAccept(6852);
+                        c.HuntMonster("malgor", "Malgor", "Defeat Malgor", log: false);
+                    }
+                    finally
+                    {
+                        Bot.Options.AttackWithoutTarget = previous;
+                    }
+                    c.EnsureComplete(6852);
+                    Bot.Wait.ForMapLoad("shadowwar");
+                    c.Join("whitemap");
+                }, B))
+            && Chain("DUAL_PLANE",
+                StoryKill(7561, "dualplane", "Terrarsite"),
+                StoryKill(7562, "dualplane", "Droognax"),
+                StoryMapItem(7563, "dualplane", 7459),
+                StoryKill(7564, "dualplane", "Terrarsite"),
+                StoryHunt(7565, "dualplane", F, null, ("SpiderWing", "Batwings", 4), ("Terrarsite", "Horns", 4)),
+                StoryKill(7566, "dualplane", "Droognax"),
+                StoryKill(7567, "dualplane", "Netherpit Lackey"),
+                StoryKill(7568, "dualplane", "Netherpit Bruiser"),
+                StoryHunt(7569, "dualplane", F, null,
+                    ("Terrarsite", "Monsters Defeated", 10), ("Netherpit Lackey", "Willing Lackey", 1)),
+                StoryMapItem(7570, "dualplane", 7460),
+                StoryKill(7571, "dualplane", "Xiang", B))
+            && Chain("CHAOS_AMULET",
+                StoryHunt(7685, "chaosamulet", F, null, ("Shadowflame Scout", "Shadow Medal", 5)),
+                StoryHunt(7686, "chaosamulet", F, null, ("Shadowflame Scout", "Mega Shadow Medal", 3)),
+                StoryHunt(7687, "chaosamulet", B, null, ("Goldun", "Goldun Defeated", 1)))
+            && Chain("LAGUNA_BEACH",
+                StoryKill(7690, "lagunabeach", "Flying Fisheye"),
+                StoryMapItem(7691, "lagunabeach", 7636),
+                StoryKill(7692, "lagunabeach", "ShadowChaos Brigand"),
+                StoryHunt(7693, "lagunabeach", F, new[] { (7637, 5) }, ("Chaos Kelp", "Kelp Sample", 8)),
+                StoryKill(7694, "lagunabeach", "ShadowChaos Brigand"),
+                StoryKill(7695, "lagunabeach", "Flying Fisheye"),
+                StoryMapItemSet(7696, "lagunabeach", (7638, 3), (7639, 1)),
+                StoryKill(7697, "lagunabeach", "ShadowChaos Brigand"),
+                StoryHunt(7698, "lagunabeach", F, StoryItems(7640), ("ShadowChaos Gunner", "Grenade", 5)),
+                StoryKill(7699, "lagunabeach", "Heart of Chaos", B))
+            && Chain("LAGUNA",
+                StoryKill(7702, "laguna", "ShadowChaos Brigand"),
+                StoryMapItem(7703, "laguna", 7675),
+                StoryKill(7704, "laguna", "ShadowChaos Gunner"),
+                StoryHunt(7705, "laguna", F, StoryItems(7676), ("ShadowChaos Gunner", "Matchstick", 4)),
+                StoryKill(7706, "laguna", "Captain Laguna", B),
+                StoryKill(7707, "laguna", "ShadowChaos Brigand"),
+                StoryKill(7708, "laguna", "Chaos Roe"),
+                StoryKill(7709, "laguna", "Chaos Burrower"),
+                StoryHunt(7710, "laguna", F, StoryItems(7678), ("ShadowChaos Brigand", "Monster Slain", 9)),
+                StoryKill(7711, "laguna", "Writhing Chaos", B))
+            && Chain("SHADOW_OFF",
+                StoryHunt(7728, "shadowoff", F, null, ("Shadowflame Militia", "Invader Slain", 10)),
+                StoryHunt(7729, "shadowoff", F, new[] { (7699, 6) }, ("Shadowflame Sorcerer", "Sorcerer Slain", 6)),
+                StoryKill(7730, "shadowoff", "Shadowflame Militia"),
+                StoryHunt(7731, "shadowoff", F, null, ("Shadowflame Militia", "Militia Clue", 2),
+                    ("Shadowflame Scout", "Scout Clue", 2), ("Shadowflame Sorcerer", "Sorcerer Clue", 2)),
+                StoryKill(7732, "shadowoff", "Shadowflame Paladin", S))
+            && Chain("BRIGHT_SHADOW",
+                StoryKill(7733, "brightshadow", "Brightfall Light"),
+                StoryHunt(7734, "brightshadow", F, null, ("Brightfall Guard", "Invader Slain", 10)),
+                StoryKill(7735, "brightshadow", "Brightfall Guard"),
+                StoryMapItem(7736, "brightshadow", 7701),
+                new CoordinatedStoryStep(7737, "brightshadow", "Gravelyn the Good",
+                    () => Story.KillQuest(7737, "brightshadow", "Gravelyn the Good", AutoCompleteQuest: false), B))
+            && Chain("BRIGHT_CHAOS",
+                StoryKill(7740, "brightchaos", "Shadowflame Militia"),
+                StoryKill(7741, "brightchaos", "Shadowflame Sorcerer"),
+                StoryHunt(7742, "brightchaos", F, null, ("Shadowflame Militia", "Captain's Tags", 5)),
+                StoryHunt(7743, "brightchaos", F, new[] { (7731, 6) }, ("Shadow Flame", "Shadow Flame Slain", 10)),
+                StoryHunt(7744, "brightchaos", F, new[] { (7732, 5) }, ("Hidden Monster", "Hidden Monster Slain", 10)),
+                StoryKill(7745, "brightchaos", "Shadow Trap"),
+                StoryKill(7746, "brightchaos", "ShadowBeast"),
+                StoryMapItem(7747, "brightchaos", 7733, 6),
+                StoryKill(7748, "brightchaos", "ShadowBeast"),
+                StoryKill(7749, "brightchaos", "Blight", B))
+            && Chain("BRIGHT_FOREST",
+                StoryHunt(7756, "brightforest", F, null,
+                    ("Shadow Flame", "Ashes of Death", 5), ("Shadowflame Scout", "Blood of Life", 5)),
+                StoryHunt(7757, "brightforest", F, null, ("Shadowflame Scout", "Essence of Time", 10)),
+                StoryMapItemSet(7758, "brightforest", (7754, 2), (7755, 1)),
+                StoryKill(7759, "brightforestpast", "Time Wraith"),
+                StoryHunt(7760, "brightforestpast", F, StoryItems(7753), ("Spacetime Energy", "Spacetime Gathered", 6)),
+                StoryMapItem(7761, "brightforestpast", 7756),
+                StoryKill(7762, "brightforestpast", "Undead Minion"),
+                StoryHunt(7763, "brightforestpast", F, null, ("Undead Minion", "Elemental Evil", 8)),
+                StoryCellHunt(7764, "brightforestpast", F, ("r8", "Left", "*", "Twisted Treeant Slain", 10)),
+                StoryCellMapHunt(7765, "brightforestpast", 7757, "r8", "Purified Oil", 8, F),
+                StoryMapItem(7766, "brightforestpast", 7758),
+                StoryKill(7767, "brightforest", "ShadowFlame Dragon", B));
+    }
+
+    private bool RunAIStoriesAndFool()
     {
         CoreBots core = CoreBots.Instance;
         const ClassType F = ClassType.Farm;
 
-        // ---- Prerequisite stories (official methods, helpers follow) ----
-        if (!AIStoryStep(storiesRun, "STORY_DARKON_THE_WORLD", new[] { 8733 }, AINeedAny, () => AIAstravia.TheWorld())
-            || !AIStoryStep(storiesRun, "STORY_SHADOW_OF_DOOM", new[] { 9427, 9443, 9920, 9943, 9964 }, AINeedAny, () => AIShadowofDoom.DoAll())
-            || !AIStoryStep(storiesRun, "STORY_FABLE_FOREST", new[] { 3313 }, AINeedAny, () => AIFableForest.StoryLine())
-            || !AIStoryStep(storiesRun, "STORY_SUNLIGHT_ZONE", new[] { 9251 }, AINeedAny, () => AOR.SunlightZone())
-            || !AIStoryStep(storiesRun, "STORY_SEPULCHURE_SAGA", new[] { 6342, 6353, 6408, 6592 }, AINeedAny, () => AISepulchureSaga.CompleteSS()))
+        // ---- Prerequisite stories ----
+        if (!RunAstraviaStory("STEP4A_AI", AINeedAny)
+            || !RunShadowOfDoomStory("STEP4A_AI", AINeedAny)
+            || !RunFableForestStory("STEP4A_AI", AINeedAny)
+            || !RunSunlightZoneStory("STEP4A_AI", AINeedAny)
+            || !RunSepulchureSagaStory("STEP4A_AI", AINeedAny))
             return false;
 
         // ---- 0: dropped in /oaklore during 9693 ----
@@ -19078,7 +19532,7 @@ public class ArmyFarmerJoeDoAll
         return true;
     }
 
-    private bool RunAICards1To5(HashSet<string> storiesRun)
+    private bool RunAICards1To5()
     {
         CoreBots core = CoreBots.Instance;
 
@@ -19138,7 +19592,7 @@ public class ArmyFarmerJoeDoAll
                 "Queen's Sage Scythe",
                 () => AIGooseMerge.BuyAllMerge("Queen's Sage Scythe")
             )
-            && RunAIShadowFlameEmpress(storiesRun)
+            && RunAIShadowFlameEmpress()
             && AIMerge(3, "SHADOWFLAME_EMPRESS", AIEmpress, () => AIBrightForestMerge.BuyAllMerge(AIEmpress))
             && AIDrop(3, "QUEEN_OF_MONSTERS", "transformation", "Queen of Monsters", "Fragment of the Queen", 10,
                 before: () => Bot.Quests.UpdateQuest(8094))
@@ -19239,7 +19693,7 @@ public class ArmyFarmerJoeDoAll
             && AIDrop(11, "STRONG_DRAG", "dracocon", "Strong Drag", "Strong Drag's Intact Wing", 11);
     }
 
-    private bool RunAICards12To16(HashSet<string> storiesRun)
+    private bool RunAICards12To16()
     {
         CoreBots core = CoreBots.Instance;
         const ClassType F = ClassType.Farm;
@@ -19280,7 +19734,7 @@ public class ArmyFarmerJoeDoAll
             && AIDrop(14, "AZKORATH", "infernalspire", "Azkorath", "Azkorath's Wing", 14)
             // 15 - Devilish Temptation
             && AIDrop(15, "DAGE_THE_LICH", "fiendpast", "Dage the Lich", "Fiendish Outlaw", 1)
-            && AIStoryStep(storiesRun, "STORY_VOID_REFUGE", new[] { 9531 }, () => AINeedCard(15), () => AIVoidRefuge.Storyline())
+            && RunVoidRefugeStory("STEP4A_AI", () => AINeedCard(15))
             && AIQuestLoop(15, "FIENDISH_REMAINS", "Fiendish Remains", 50, 9532, "voidrefuge", () =>
                 {
                     core.HuntMonster("voidrefuge", "Paladin Ascendant", "Sussurating Helm", 3, log: false);
@@ -19436,110 +19890,21 @@ public class ArmyFarmerJoeDoAll
 
     // ShadowFlame Empress: BrightForestMerge runs SoC.CompleteCoreSoC (whole Shadows of Chaos saga) and the
     // 7768 scrap farm inside one solo merge, so the accounts drifted apart and fought its bosses alone
-    // (P2 24 min at Gravelyn the Good, P3/P4/P5 at the ShadowFlame Dragon, 2026-12-23). Split: the story
-    // between bosses runs the official calls with helpers; the 4 wiki bosses (Heart of Chaos Lv100 201k,
+    // (P2 24 min at Gravelyn the Good, P3/P4/P5 at the ShadowFlame Dragon, 2026-12-23). Split: the story runs
+    // one quest per synced step; the 4 wiki bosses (Heart of Chaos Lv100 201k,
     // Writhing Chaos 275k, Gravelyn the Good 270k, ShadowFlame Dragon 436k no stun) are synced Boss fights;
     // the scraps are a group farm. Recipe (wiki): Empress = 100 Scrap + Shadowed Empress + 8 Gold Voucher 25k;
     // Shadowed Empress = 100 Scrap + 8 Gold Voucher 25k. 7768 gives 7 Scrap per turn-in.
-    private bool RunAIShadowFlameEmpress(HashSet<string> storiesRun)
+    private bool RunAIShadowFlameEmpress()
     {
         CoreBots core = CoreBots.Instance;
 
         const string scrap = "ShadowFlame Armor Scrap";
         bool NeedEmpress() => AINeedCard(3) && !AIHas(AIEmpress);
         int ScrapNeed() => AIHas("Shadowed Empress") ? 100 : 200;
-        bool SoCBoss(int questId, string map, string monster, Action kill) =>
-            RunCoordinatedStoryChain(
-                $"STEP4A_AI_C3_SOC_{questId}",
-                new[] { new CoordinatedStoryStep(questId, map, monster, kill, ClassType.Boss) },
-                NeedEmpress
-            );
 
         return
-            AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNABEACH", new[] { 7698 }, NeedEmpress, () =>
-                {
-                    AISoW.ShadowWar();
-                    AISoC.DualPlane();
-                    AISoC.ChaosAmulet();
-                    // CoreSoC.LagunaBeach up to the boss.
-                    Story.KillQuest(7690, "lagunabeach", "Flying Fisheye");
-                    Story.MapItemQuest(7691, "lagunabeach", 7636);
-                    Story.KillQuest(7692, "lagunabeach", "ShadowChaos Brigand");
-                    if (!Story.QuestProgression(7693))
-                    {
-                        core.EnsureAccept(7693);
-                        core.GetMapItem(7637, 5, "lagunabeach");
-                        core.HuntMonster("lagunabeach", "Chaos Kelp", "Kelp Sample", 8);
-                        core.EnsureComplete(7693);
-                    }
-                    Story.KillQuest(7694, "lagunabeach", "ShadowChaos Brigand");
-                    Story.KillQuest(7695, "lagunabeach", "Flying Fisheye");
-                    Story.MapItemQuest(7696, "lagunabeach", 7638, 3);
-                    Story.MapItemQuest(7696, "lagunabeach", 7639);
-                    Story.KillQuest(7697, "lagunabeach", "ShadowChaos Brigand");
-                    if (!Story.QuestProgression(7698))
-                    {
-                        core.EnsureAccept(7698);
-                        core.GetMapItem(7640, 1, "lagunabeach");
-                        core.HuntMonster("lagunabeach", "ShadowChaos Gunner", "Grenade", 5);
-                        core.EnsureComplete(7698);
-                    }
-                })
-            && SoCBoss(7699, "lagunabeach", "Heart of Chaos", () => Story.KillQuest(7699, "lagunabeach", "Heart of Chaos"))
-            && AIStoryStep(storiesRun, "C3_SOC_STORY_LAGUNA", new[] { 7710 }, NeedEmpress, () =>
-                {
-                    Story.KillQuest(7700, "lagunabeach", "Flying Fisheye");
-                    // CoreSoC.Laguna up to the boss.
-                    Story.KillQuest(7702, "laguna", "ShadowChaos Brigand");
-                    Story.MapItemQuest(7703, "laguna", 7675);
-                    Story.KillQuest(7704, "laguna", "ShadowChaos Gunner");
-                    if (!Story.QuestProgression(7705))
-                    {
-                        core.EnsureAccept(7705);
-                        core.GetMapItem(7676, 1, "laguna");
-                        core.HuntMonster("laguna", "ShadowChaos Gunner", "Matchstick", 4);
-                        core.EnsureComplete(7705);
-                    }
-                    Story.KillQuest(7706, "laguna", "Captain Laguna");
-                    Story.KillQuest(7707, "laguna", "ShadowChaos Brigand");
-                    Story.KillQuest(7708, "laguna", "Chaos Roe");
-                    Story.KillQuest(7709, "laguna", "Chaos Burrower");
-                    if (!Story.QuestProgression(7710))
-                    {
-                        core.EnsureAccept(7710);
-                        core.GetMapItem(7678, 1, "laguna");
-                        core.HuntMonster("laguna", "ShadowChaos Brigand", "Monster Slain", 9);
-                        core.EnsureComplete(7710);
-                    }
-                })
-            && SoCBoss(7711, "laguna", "Writhing Chaos", () => Story.KillQuest(7711, "laguna", "Writhing Chaos"))
-            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTSHADOW", new[] { 7736 }, NeedEmpress, () =>
-                {
-                    Story.KillQuest(7712, "laguna", "Chaos Roe");
-                    AISoC.ShadowOff();
-                    // CoreSoC.BrightShadow up to the boss.
-                    Story.KillQuest(7733, "BrightShadow", "BrightFall light");
-                    if (!Story.QuestProgression(7734))
-                    {
-                        core.EnsureAccept(7734);
-                        core.HuntMonster("brightshadow", "Brightfall Guard", "Invader Slain", 10);
-                        core.EnsureComplete(7734);
-                    }
-                    Story.KillQuest(7735, "BrightShadow", "BrightFall Guard");
-                    Story.MapItemQuest(7736, "BrightShadow", 7701);
-                })
-            && SoCBoss(7737, "brightshadow", "Gravelyn the Good",
-                () => Story.KillQuest(7737, "BrightShadow", "Gravelyn the Good", AutoCompleteQuest: false))
-            // BrightShadow (7738), BrightChaos, BrightForest, BrightForestPast: no boss of the wiki list.
-            && AIStoryStep(storiesRun, "C3_SOC_STORY_BRIGHTFOREST", new[] { 7766 }, NeedEmpress, () =>
-                {
-                    AISoC.BrightShadow();
-                    AISoC.BrightChaos();
-                    AISoC.BrightForest();
-                    AISoC.BrightForestPast();
-                })
-            && SoCBoss(7767, "brightforest", "ShadowFlame Dragon",
-                () => Story.KillQuest(7767, "BrightForest", "ShadowFlame Dragon"))
+            Army.RunUnlessDone("STEP4A_AI_C3_SOC", () => RunShadowsOfChaosStory("STEP4A_AI_C3_SOC", NeedEmpress))
             // The official merge loop of 7768 (30 Troops "Informed" + the Dragon), as a group farm: the whole room
             // kills the Dragon together. Its first turn-in also completes the story quest 7768.
             && RunGroupFarmStep(
