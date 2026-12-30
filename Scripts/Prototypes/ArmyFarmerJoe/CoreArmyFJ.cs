@@ -1280,7 +1280,6 @@ public class CoreArmyFJ
                 if (useSubgroups && localRoom < 0)
                 {
                     // Every room with a pending teammate is full: wait outside the map.
-                    actAsSupportHelper = false;
                     help(0, string.Empty);
                     LogHelperState(
                         "waiting-full-room",
@@ -1291,7 +1290,6 @@ public class CoreArmyFJ
                 else if (helpersWait || scopedPending.Count == 0)
                 {
                     loggedRoomWaitMode = false;
-                    actAsSupportHelper = false;
                     help(0, string.Empty);
                     LogHelperState(
                         "waiting-room",
@@ -1309,7 +1307,6 @@ public class CoreArmyFJ
 
                     if (accessiblePending.Count == 0)
                     {
-                        actAsSupportHelper = false;
                         LogHelperState(
                             "waiting-access",
                             $"Waiting for access to the players still on {DescribeObjective(name)}."
@@ -1326,18 +1323,6 @@ public class CoreArmyFJ
                         int helperIndex = Math.Max(0, scopedHelpers.IndexOf(localPlayerNumber));
                         int targetPlayerNumber = accessiblePending[helperIndex % accessiblePending.Count];
                         string targetPlayerName = armyPlayers[targetPlayerNumber - 1];
-
-                        // Option 1 (First-Helper-To-Support):
-                        // While all accounts are working on an objective (e.g., ranking a class to 10),
-                        // everyone equips the required class. As soon as the 1st account finishes and enters
-                        // Helper mode (helperIndex == 0), it equips a Support class (Oracle / StoneCrusher /
-                        // ArchPaladin / Lord of Order) to heal the remaining accounts. Once Player 2 (or the
-                        // subgroup's dedicated Support when split) finishes, that account takes over the
-                        // Support role and the temporary support helper returns to its own SoloClass!
-                        int supportPlayerNumber = useSubgroups ? GetLayoutRoomSupportPlayer(localRoom) : 2;
-                        actAsSupportHelper =
-                            localPlayerNumber == supportPlayerNumber
-                            || (!scopedHelpers.Contains(supportPlayerNumber) && helperIndex == 0);
 
                         helperPendingPlayers = new HashSet<int>(pendingPlayers);
 
@@ -1368,7 +1353,6 @@ public class CoreArmyFJ
             }
             else
             {
-                actAsSupportHelper = false;
                 if (maxWorkAttempts > 0 && workAttempts >= maxWorkAttempts)
                 {
                     Core.Logger(
@@ -2765,8 +2749,6 @@ public class CoreArmyFJ
             && item.Category == ItemCategory.Class
             && string.Equals(item.Name?.Trim(), className.Trim(), StringComparison.OrdinalIgnoreCase)
         );
-
-    private bool actAsSupportHelper;
 
     // True while this (finished) account runs the help callback (Goto/follow a teammate).
     // A "room is full" warning then means the teammate's room is full, not ours.
@@ -4420,20 +4402,12 @@ public class CoreArmyFJ
         string currentClass = Bot.Player.CurrentClass?.Name ?? string.Empty;
         string? baseRoleClass = ResolveCompositionHelperClass(compositionType);
 
-        // If this account's designated role is already a support class
-        // (e.g., P2=StoneCrusher, P3=ArchPaladin, P4=Lord of Order), keep it equipped.
-        // During Farm objectives, finished helpers stay on their Farm composition class
-        // (AoE / dedicated Farm support) instead of pinging to Solo/Support and back.
-        bool roleIsSupport =
-            !string.IsNullOrEmpty(baseRoleClass) && IsSupportClassName(baseRoleClass);
-
-        string? expectedClass =
-            compositionType != ClassType.Farm && actAsSupportHelper && !roleIsSupport
-                ? SupportHelperPriority.FirstOrDefault(HasClassInInventory) ?? baseRoleClass
-                : baseRoleClass;
-
+        // A helper keeps the class of its own room seat: every seat has a different role, so the room never
+        // gets a second Lord of Order. (The first helper used to switch to LoO as a temporary support while
+        // the LoO seat was still working: 3-4 LoO in one room, 2026-12-29.)
+        string? expectedClass = baseRoleClass;
         if (compositionType != ClassType.Farm && IsSupportClassName(expectedClass))
-            expectedClass = PickSupportNotInRoom(expectedClass!, baseRoleClass, roleIsSupport);
+            expectedClass = PickSupportNotInRoom(expectedClass!);
 
         if (
             string.IsNullOrWhiteSpace(expectedClass)
@@ -4449,25 +4423,24 @@ public class CoreArmyFJ
 
     // Support classes do not stack (two LoO in one room waste a seat). Outside Farm objectives a
     // helper looks at the classes worn in the helped teammate's room and takes the first owned
-    // support nobody else wears; with none left, a temporary support helper goes back to its own
-    // class. Ties between helpers go to the lower player number (pending teammates and non-Army
-    // players never yield), so two helpers never swap classes back and forth.
+    // support nobody else wears; with none left, it keeps its own class. Ties
+    // between helpers go to the lower player number (pending teammates and non-Army players never
+    // yield), so two helpers never swap classes back and forth.
     private HashSet<int> helperPendingPlayers = new();
     private Dictionary<string, string> roomClassesCache = new(StringComparer.OrdinalIgnoreCase);
     private string roomClassesCacheKey = string.Empty;
     private DateTime roomClassesCacheAt = DateTime.MinValue;
     private string loggedSupportDedupe = string.Empty;
 
-    private string? PickSupportNotInRoom(string wanted, string? baseRoleClass, bool roleIsSupport)
+    private string PickSupportNotInRoom(string wanted)
     {
         Dictionary<string, string> worn = ReadClassesWornByOthersInRoom();
         if (worn.Count == 0 || !SupportTakenInRoom(wanted, worn))
             return wanted;
 
-        string? pick = SupportHelperPriority.FirstOrDefault(c =>
+        string pick = SupportHelperPriority.FirstOrDefault(c =>
             HasClassInInventory(c) && !SupportTakenInRoom(c, worn)
-        );
-        pick ??= roleIsSupport ? wanted : baseRoleClass;
+        ) ?? wanted;
 
         string logKey = $"{DescribeCurrentRoom()}:{wanted}:{pick}";
         if (logKey != loggedSupportDedupe)
@@ -4480,8 +4453,7 @@ public class CoreArmyFJ
                 )
             );
             Core.Logger(
-                $"Support '{wanted}' is already worn in /{DescribeCurrentRoom()} by {holders}; helper uses '{pick
-                    ?? "(none)"}' instead.",
+                $"Support '{wanted}' is already worn in /{DescribeCurrentRoom()} by {holders}; helper uses '{pick}' instead.",
                 "CoreArmyFJ"
             );
         }
@@ -5101,15 +5073,6 @@ public class CoreArmyFJ
                 members.Add(i + 1);
         }
         return members;
-    }
-
-    // Seat 1 of the room is the support seat (same rule as GetRoomSeat in the main script).
-    private int GetLayoutRoomSupportPlayer(int room)
-    {
-        List<int> members = GetLayoutRoomMembers(room);
-        if (members.Count > 1)
-            return members[1];
-        return members.Count == 1 ? members[0] : 2;
     }
 
     // Seats per room = the real map cap. The 4x3 balance comes from splitting the PENDING

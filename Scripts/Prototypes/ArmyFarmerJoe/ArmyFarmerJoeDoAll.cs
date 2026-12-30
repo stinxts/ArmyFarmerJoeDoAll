@@ -21895,18 +21895,20 @@ public class ArmyFarmerJoeDoAll
         };
     }
 
-    private string[] GetRoleFarmPool()
+    private string[] GetRoleFarmPool(bool farmComposition)
     {
         // Supplies at the Hydras: the role comes from the Hydra slot taken on entry (see HydraSlotPool).
         if (_hydraSlot >= 0)
             return HydraSlotPool(_hydraSlot);
 
         // Farm: seat 2 of every room keeps a support class; seat 5 adds a second one when all 7 share a room.
+        // In a Solo/Boss step seat 5 stays on its boss class even while an official script equips the Farm class:
+        // seat 4 is Lord of Order there, so the second support would repeat it.
         (int seat, int roomSize) = GetRoomSeat();
         if (seat == 1)
             return StoneCrusherSeatClasses;
         if (seat == 4 && roomSize >= 7)
-            return FarmSecondSupportClasses;
+            return farmComposition ? FarmSecondSupportClasses : VerusSeatClasses;
         if (seat == 2 && string.Equals(_objectiveMap, "hydrachallenge", StringComparison.OrdinalIgnoreCase))
             return HydraThirdSeatClasses;
 
@@ -21993,7 +21995,7 @@ public class ArmyFarmerJoeDoAll
         core.BossUseMode = ClassUseMode.Base;
 
         string[] bossPool = GetRoleBossPool();
-        string[] farmPool = GetRoleFarmPool();
+        string[] farmPool = GetRoleFarmPool(targetType == ClassType.Farm || rankUpIfNeeded);
 
         // Two unified compositions:
         // 1. Boss Composition (used for SoloClass, DodgeClass, and BossClass)
@@ -23552,7 +23554,7 @@ public class ArmyFarmerJoeDoAll
         bool Settled(string className) =>
             CoreBots.IsGenericClass(className) || !HasClassInInventory(className) || HasRank10Class(className);
         bool CompositionRanked() =>
-            Settled(ResolveClass(GetRoleBossPool())) && Settled(ResolveClass(GetRoleFarmPool()));
+            Settled(ResolveClass(GetRoleBossPool())) && Settled(ResolveClass(GetRoleFarmPool(farmComposition: true)));
 
         if (
             !RunCooperativeObjective(
@@ -27155,7 +27157,7 @@ public class ArmyFarmerJoeDoAll
     {
         string currentClass = Bot.Player?.CurrentClass?.Name?.Trim() ?? string.Empty;
         string activeBossClass = ResolveClass(GetRoleBossPool());
-        string activeFarmClass = ResolveClass(GetRoleFarmPool());
+        string activeFarmClass = ResolveClass(GetRoleFarmPool(farmComposition: true));
 
         var ownedByName = new Dictionary<string, InventoryItem>(StringComparer.OrdinalIgnoreCase);
         foreach (InventoryItem item in EnumerateOwnedInventoryAndBankItems())
