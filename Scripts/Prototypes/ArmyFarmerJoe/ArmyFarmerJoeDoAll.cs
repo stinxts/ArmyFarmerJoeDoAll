@@ -20238,8 +20238,35 @@ public class ArmyFarmerJoeDoAll
                     work();
                 });
 
-        bool Merge(string step, int questId, string item, Action<string> buy) =>
-            Part(step, questId, B, () => Has(item), () => buy(item));
+        // One component: optional steps first (story, boss drops), then every Nation material as its own step, then
+        // the official call, which finds all of it owned and only buys or turns in. One barrier when all have it.
+        bool Component(string step, int questId, ClassType role, string item, Action finish,
+            (string Item, int Quant)[] materials, Func<Func<bool>, bool>? before = null)
+        {
+            bool Done() => isDoneOrWaiting() || QDone(questId) || Has(item);
+            return Army.RunUnlessDone($"{P}_{questId}_{step}", () =>
+                (before == null || before(Done))
+                && RunNationStock($"{P}_{questId}_{step}", Done, materials)
+                && Part(step, questId, role, () => Has(item), finish));
+        }
+
+        // Dilligas' chain (AQW wiki): Crypt Soldier -> Knight -> Samurai -> Ancient Shogun Armor.
+        (string, int)[] ShogunMaterials()
+        {
+            int level = Has("Crypt Samurai") ? 3 : Has("Crypt Knight") ? 2 : Has("Crypt Soldier") ? 1 : 0;
+            return new[]
+            {
+                (TaintedGem, 100 + (level < 3 ? 60 : 0) + (level < 2 ? 40 : 0)),
+                (DarkCrystal, 60 + (level < 3 ? 40 : 0)),
+                (NulgathGem, 60),
+                (NulgathTotem, 10),
+                (BloodGem, 35),
+                (NulgathDiamond, 150 + (level < 3 ? 80 : 0) + (level < 2 ? 60 : 0) + (level < 1 ? 20 : 0)),
+            };
+        }
+
+        bool hasRawDreadsaw = Has("Raw Dreadsaw");
+        bool hasGoldenHanzo = Has("Golden Hanzo Void");
 
         bool TurnIn(int questId, params string[] reqs) =>
             RunCoordinatedTurnInStep($"{P}_{questId}_TURNIN",
@@ -20252,11 +20279,18 @@ public class ArmyFarmerJoeDoAll
                     core.EnsureComplete(questId);
                 });
 
-        return RunGroupFarmStep($"{P}_PRIME_FIEND_SHARD", B,
-                () => isDoneOrWaiting() || QDone(9555) || Has("Prime Fiend Shard"),
-                () => RavVoidChasmMerge.BuyAllMerge("Prime Fiend Shard"))
+        return Army.RunUnlessDone($"{P}_PRIME_FIEND_SHARD", () =>
+            {
+                bool Done() => isDoneOrWaiting() || QDone(9555) || Has("Prime Fiend Shard");
+                return RunVoidRefugeStory(P, () => !Done())
+                    && RunVoidChasmStory(P, () => !Done())
+                    && RunGroupFarmStep($"{P}_SHARD_ESSENCE", F, () => Done() || Has("Essence of Nulgath"),
+                        () => Nation.EssenceofNulgath(1), "tercessuinotlim")
+                    && RunGroupFarmStep($"{P}_PRIME_FIEND_SHARD", B, Done,
+                        () => RavVoidChasmMerge.BuyAllMerge("Prime Fiend Shard"));
+            })
             // ---- 9555 Feed the Fiend Shard ----
-            && Part("DRAGONBONE_AXE", 9555, F, () => Has("Dual Dragonbone Axe of Nulgath"), () =>
+            && Component("DRAGONBONE_AXE", 9555, F, "Dual Dragonbone Axe of Nulgath", () =>
             {
                 UnbankIfOwned("Prime Fiend Shard");
                 core.AddDrop("Dual Dragonbone Axe of Nulgath");
@@ -20272,46 +20306,139 @@ public class ArmyFarmerJoeDoAll
                 Bot.Wait.ForPickup("Dual Dragonbone Axe of Nulgath");
                 if (!Has("Dual Dragonbone Axe of Nulgath"))
                     core.Logger("Dragonbone Axe: quest 629 did not give the axe; the step will repeat.");
-            })
+            },
+                new[] { (Uni13, 1), (TaintedGem, 13), (DarkCrystal, 13), (NulgathDiamond, 13) })
             && Part("ESSENCE", 9555, F, () => Has("Essence of Nulgath", 20), () => Nation.EssenceofNulgath(20))
-            && Merge("VOID_NATION_CASTER", 9555, "Void Nation Caster", i => RavTempleDelveMerge.BuyAllMerge(i))
-            && Merge("IRON_DREADSAW", 9555, "Iron Dreadsaw", i => RavDirtlickersMerge.BuyAllMerge(i))
-            && Part("NATION_SOULSTEALER", 9555, F, () => Has("Nation Soulstealer"), () =>
-            {
-                Nation.FarmDiamondofNulgath(20);
-                Adv.BuyItem("shadowblast", 1206, "Nation Soulstealer", 1, 3615, 1);
-            })
+            && Army.RunUnlessDone($"{P}_VOID_NATION_CASTER", () =>
+                RunRavenousVoidNationCaster(() => isDoneOrWaiting() || QDone(9555) || Has("Void Nation Caster")))
+            && Component("IRON_DREADSAW", 9555, B, "Iron Dreadsaw", () => RavDirtlickersMerge.BuyAllMerge("Iron Dreadsaw"),
+                new[]
+                {
+                    (NulgathApproval, hasRawDreadsaw ? 40 : 50), (ArchfiendFavor, 20), (NulgathGem, 10),
+                    (TaintedGem, hasRawDreadsaw ? 0 : 10), (NulgathDiamond, hasRawDreadsaw ? 0 : 5),
+                })
+            && Component("NATION_SOULSTEALER", 9555, F, "Nation Soulstealer", () =>
+                {
+                    Nation.FarmDiamondofNulgath(20);
+                    Adv.BuyItem("shadowblast", 1206, "Nation Soulstealer", 1, 3615, 1);
+                },
+                new[] { (NulgathDiamond, 20) })
             && TurnIn(9555, "Prime Fiend Shard", "Nation Soulstealer", "Dual Dragonbone Axe of Nulgath",
                 "Essence of Nulgath", "Iron Dreadsaw", "Void Nation Caster")
             // ---- 9556 Grow the Fiend Shard ----
             && Part("ESSENCE", 9556, F, () => Has("Essence of Nulgath", 40), () => Nation.EssenceofNulgath(40))
-            && Merge("ABYSSAL_PRIEST", 9556, "Abyssal Priest of Nulgath", i => RavNulgathDiamondMerge.BuyAllMerge(i))
-            && Merge("STORM_KNIGHT", 9556, "Storm Knight", i => RavNulgathDiamondMerge.BuyAllMerge(i))
-            && Part("VOID_PALADIN", 9556, F, () => Has("Void Paladin"), () => RavVoidPaladin.DeeperandDeeperintoDarkness())
-            && Part("VOID_SPARTAN", 9556, B, () => Has("Void Spartan"), () => RavVoidSpartan.GetSpartan("Void Spartan"))
+            && Component("ABYSSAL_PRIEST", 9556, B, "Abyssal Priest of Nulgath",
+                () => RavNulgathDiamondMerge.BuyAllMerge("Abyssal Priest of Nulgath"),
+                new[] { (NulgathApproval, 100), (ArchfiendFavor, 100), (NulgathDiamond, 100) })
+            && Component("STORM_KNIGHT", 9556, B, "Storm Knight", () => RavNulgathDiamondMerge.BuyAllMerge("Storm Knight"),
+                new[] { (TaintedGem, 50), (DarkCrystal, 30), (NulgathGem, 15), (BloodGem, 5), (NulgathDiamond, 80) })
+            && Component("VOID_PALADIN", 9556, F, "Void Paladin", () => RavVoidPaladin.DeeperandDeeperintoDarkness(),
+                new[]
+                {
+                    (Uni13, 2), (VoucherNonMem, 1), (TaintedGem, 40), (NulgathGem, 25), (DarkCrystal, 40),
+                    (NulgathDiamond, 25),
+                })
+            && Component("VOID_SPARTAN", 9556, B, "Void Spartan", () => RavVoidSpartan.GetSpartan("Void Spartan"),
+                new[] { (Uni13, 1), (BloodGem, 5), (NulgathGem, 10) })
             && TurnIn(9556, "Void Paladin", "Storm Knight", "Abyssal Priest of Nulgath", "Essence of Nulgath",
                 "Void Spartan")
             // ---- 9557 Evolve the Fiend Shard ----
-            && Part("VOID_SOUL", 9557, B, () => Has("Void Soul of Nulgath"),
-                () => RavSwirlingTheAbyss.STA("Void Soul of Nulgath"))
-            && Part("AF_ORBS", 9557, B, () => Has("ArchFiend Enchanted Orbs"),
-                () => RavTradingAndStuff.ArchFiendEnchantedOrbs())
-            && Merge("BLOOD_RANGER", 9557, "Blood Ranger", i => RavNulgathDiamondMerge.BuyAllMerge(i))
-            && Merge("ENVENOMED_EDGE", 9557, "Envenomed Edge of Nulgath", i => RavVoidRefugeMerge.BuyAllMerge(i))
+            && Component("VOID_SOUL", 9557, B, "Void Soul of Nulgath", () => RavSwirlingTheAbyss.STA("Void Soul of Nulgath"),
+                new[] { (Uni13, 3), (Voucher, 1), (TaintedGem, 75), (DarkCrystal, 50), (NulgathGem, 50), (BloodGem, 10) },
+                done => RunFiendshardStory(P, () => !done()))
+            && Component("AF_ORBS", 9557, B, "ArchFiend Enchanted Orbs", () => RavTradingAndStuff.ArchFiendEnchantedOrbs(),
+                new[] { (Uni13, 1), (VoucherNonMem, 1), (BloodGem, 10), (NulgathDiamond, 150) },
+                // Hollowborn FreshSouls(1, 100) (7293) and the 15M gold for Unidentified 25.
+                done =>
+                {
+                    bool HasSouls() => core.CheckInventory("Unidentified 36", toInv: false)
+                        && core.CheckInventory(52588, 100, toInv: false);
+                    return RunGroupFarmStep($"{P}_9557_FRESH_SOULS", F, () => done() || HasSouls(), () =>
+                        {
+                            core.AddDrop("Unidentified 36");
+                            core.AddDrop(52588);
+                            core.RegisterQuests(7293);
+                            try
+                            {
+                                while (!Bot.ShouldExit && !HasSouls())
+                                    core.HuntMonster("citadel", "Inquisitor Guard", "Fresh Soul?", 10, log: false);
+                            }
+                            finally
+                            {
+                                core.CancelRegisteredQuests();
+                            }
+                        }, "citadel")
+                        && RunCoordinatedGoldStep($"{P}_9557_UNI25_GOLD", 15_000_000,
+                            () => done() || Has("Unidentified 25"));
+                })
+            && Component("BLOOD_RANGER", 9557, B, "Blood Ranger", () => RavNulgathDiamondMerge.BuyAllMerge("Blood Ranger"),
+                new[] { (TaintedGem, 80), (DarkCrystal, 40), (NulgathGem, 25), (BloodGem, 10), (NulgathDiamond, 150) })
+            && Component("ENVENOMED_EDGE", 9557, B, "Envenomed Edge of Nulgath",
+                () => RavVoidRefugeMerge.BuyAllMerge("Envenomed Edge of Nulgath"),
+                new[] { (Uni13, 1), (TaintedGem, 100), (DarkCrystal, 40), (NulgathDiamond, 150) },
+                // Venomous Fang Blade: 3 drops here; the merge repairs it at the museum.
+                done =>
+                {
+                    bool FangHunt(string step, string map, string monster, string drop) =>
+                        RunCoordinatedHuntStep($"{P}_9557_FANG_{step}", 0, map, monster, drop, role: B,
+                            isEnabled: () => !done() && !Has("Venomous Fang Blade"));
+                    return RunVoidRefugeStory($"{P}_9557", () => !done())
+                        && FangHunt("SPY", "tercessuinotlim", "Ninja Spy", "Spy's Info")
+                        && FangHunt("CAPTAIN", "citadel", "Inquisitor Captain", "Captain's Info")
+                        && FangHunt("DRAGON", "lairattack", "Flame Dragon General", "Broken Fang Blade");
+                })
             && Part("ESSENCE", 9557, F, () => Has("Essence of Nulgath", 60), () => Nation.EssenceofNulgath(60))
             && TurnIn(9557, "Blood Ranger", "Envenomed Edge of Nulgath", "Essence of Nulgath",
                 "ArchFiend Enchanted Orbs", "Void Soul of Nulgath")
             // ---- 9558 The Fiend Shard's Demand ----
-            && RunRavenousVoidAvengerScythe(() => isDoneOrWaiting() || QDone(9558) || Has("Void Avenger Scythe"))
-            && Part("DOOMBLADE", 9558, B, () => Has("Doomblade of Destruction"),
-                () => NDW.NDWQuest(new[] { "Doomblade of Destruction" }))
-            && Part("ARCHFIEND_DEATHLORD", 9558, B, () => Has("Archfiend DeathLord"),
-                () => RavArchfiendDeathLord.GetArm(true, ArchfiendDeathLord.RewardChoice.Archfiend_DeathLord))
-            && Part("WRATH_OF_NULGATH", 9558, F, () => Has("Wrath of Nulgath"), () => RavWrathOfNulgath.GetSword())
-            && Merge("ANCIENT_SHOGUN", 9558, "Ancient Shogun Armor", i => RavDilligasMerge.BuyAllMerge(i))
+            && Army.RunUnlessDone($"{P}_VOID_AVENGER_SCYTHE", () =>
+                RunRavenousVoidAvengerScythe(() => isDoneOrWaiting() || QDone(9558) || Has("Void Avenger Scythe")))
+            // Quest 5259, one round; the Golden Hanzo Void part only when it is missing. Unidentified 34 goes first:
+            // its own quest spends the other materials.
+            && Component("DOOMBLADE", 9558, B, "Doomblade of Destruction",
+                () => NDW.NDWQuest(new[] { "Doomblade of Destruction" }),
+                new[]
+                {
+                    (Uni34, 10), (Uni13, 2), (Voucher, 1), (VoucherNonMem, hasGoldenHanzo ? 0 : 1),
+                    (NulgathApproval, hasGoldenHanzo ? 0 : 50), (TaintedGem, hasGoldenHanzo ? 0 : 45),
+                    (DarkCrystal, hasGoldenHanzo ? 0 : 45), (NulgathGem, 15), (BloodGem, 2),
+                    (NulgathDiamond, hasGoldenHanzo ? 0 : 75),
+                })
+            && Component("ARCHFIEND_DEATHLORD", 9558, B, "Archfiend DeathLord",
+                () => RavArchfiendDeathLord.GetArm(true, ArchfiendDeathLord.RewardChoice.Archfiend_DeathLord),
+                new[]
+                {
+                    (Uni34, 10), (Uni13, 5), (VoucherNonMem, 1), (NulgathGem, 50), (NulgathTotem, 3), (BloodGem, 20),
+                    (NulgathDiamond, 150),
+                },
+                done => RunFiendshardStory($"{P}_9558", () => !done()))
+            && Component("WRATH_OF_NULGATH", 9558, F, "Wrath of Nulgath", () => RavWrathOfNulgath.GetSword(),
+                new[]
+                {
+                    (Uni13, 1), (VoucherNonMem, 1), (Voucher, 1), (TaintedGem, 80), (DarkCrystal, 60),
+                    (NulgathDiamond, 100),
+                },
+                done =>
+                {
+                    const string blade = "Overfiend Blade of Nulgath";
+                    bool BladeDone() => done() || Has(blade);
+                    return RunDarkWarStory(P, () => !done())
+                        && RunNationStock($"{P}_9558_OVERFIEND_BLADE", BladeDone, JuggernautMaterials)
+                        && RunGroupFarmStep($"{P}_9558_OVERFIEND_BLADE", B, BladeDone, () => RavJuggernaut.JuggItems(
+                            reward: JuggernautItemsofNulgath.RewardsSelection.Overfiend_Blade_of_Nulgath));
+                })
+            && Component("ANCIENT_SHOGUN", 9558, B, "Ancient Shogun Armor",
+                () => RavDilligasMerge.BuyAllMerge("Ancient Shogun Armor"), ShogunMaterials())
             && TurnIn(9558, "Wrath of Nulgath", "Void Avenger Scythe", "Ancient Shogun Armor", "Archfiend DeathLord",
                 "Doomblade of Destruction")
             // ---- 9559 The Fiend Shard's Finale (Roentgenium comes from STEP4A_VHL; skip rule above) ----
+            && Army.RunUnlessDone($"{P}_9559_STOCK", () =>
+                RunNationStock($"{P}_9559", () => isDoneOrWaiting() || QDone(9559), new[]
+                {
+                    (Uni13, 13), (TaintedGem, 750), (DarkCrystal, 400), (NulgathTotem, 60), (NulgathGem, 300),
+                    (BloodGem, 100), (NulgathDiamond, 1000),
+                }))
+            // Covers what a later material spent of an earlier one.
             && Part("FINALE_MATERIALS", 9559, B,
                 () => Has("Tainted Gem", 750) && Has("Dark Crystal Shard", 400) && Has("Diamond of Nulgath", 1000)
                     && Has("Gem of Nulgath", 300) && Has("Unidentified 13", 13) && Has("Blood Gem of the Archfiend", 100)
@@ -20368,6 +20495,290 @@ public class ArmyFarmerJoeDoAll
                 });
     }
 
+    private const string Uni13 = "Unidentified 13", Uni34 = "Unidentified 34", TaintedGem = "Tainted Gem",
+        DarkCrystal = "Dark Crystal Shard", NulgathDiamond = "Diamond of Nulgath", NulgathGem = "Gem of Nulgath",
+        BloodGem = "Blood Gem of the Archfiend", NulgathTotem = "Totem of Nulgath",
+        NulgathApproval = "Nulgath's Approval", ArchfiendFavor = "Archfiend's Favor",
+        Voucher = "Voucher of Nulgath", VoucherNonMem = "Voucher of Nulgath (non-mem)";
+
+    private static readonly WillpowerExtraction RavWillpower = new();
+
+    // Quest 837 (JuggernautItemsofNulgath.JuggItems), one round.
+    private static readonly (string, int)[] JuggernautMaterials =
+    {
+        (Uni13, 1), (VoucherNonMem, 1), (TaintedGem, 50), (DarkCrystal, 50), (NulgathTotem, 3), (NulgathGem, 20),
+        (NulgathDiamond, 13),
+    };
+
+    // One synced step per Nation material: Supplies currencies share the Hydra room, the rest are group farms with
+    // the official method. Unidentified 13 goes first (its routes can spend Diamonds), Diamonds last.
+    private bool RunNationStock(string prefix, Func<bool> isDone, params (string Item, int Quant)[] materials)
+    {
+        CoreBots core = CoreBots.Instance;
+        foreach ((string item, int quant) in materials)
+        {
+            string step = $"{prefix}_{item.ToUpperInvariant().Replace("'", "").Replace("(", "").Replace(")", "")
+                .Replace("-", "").Replace(" ", "_")}";
+            bool Done() => quant <= 0 || isDone() || core.CheckInventory(item, quant, toInv: false);
+            bool Group(ClassType role, Action farm, string? map = null) => RunGroupFarmStep(step, role, Done, () =>
+            {
+                core.AddDrop(Nation.bagDrops);
+                farm();
+            }, map);
+            bool Supplies(bool returnItem, Action farm) => RunSuppliesStep(step, Done, () =>
+            {
+                core.AddDrop(Nation.bagDrops);
+                FarmNationSupplies(item, quant, returnItem, farm);
+            });
+
+            bool ok = item switch
+            {
+                BloodGem => Group(ClassType.Boss, () => Nation.FarmBloodGem(quant)),
+                NulgathTotem => Group(ClassType.Boss, () => Nation.FarmTotemofNulgath(quant)),
+                Uni34 => Group(ClassType.Boss, () => RavWillpower.Unidentified34(quant)),
+                NulgathApproval => Group(ClassType.Farm, () => Nation.ApprovalAndFavor(quant, 0), "evilwarnul"),
+                ArchfiendFavor => Group(ClassType.Farm, () => Nation.ApprovalAndFavor(0, quant), "evilwarnul"),
+                Uni13 => Supplies(false, () => Nation.FarmUni13(quant)),
+                Voucher => Supplies(false, () => Nation.FarmVoucher(true)),
+                VoucherNonMem => Supplies(false, () => Nation.FarmVoucher(false)),
+                TaintedGem => Supplies(true, () => Nation.FarmTaintedGem(quant)),
+                DarkCrystal => Supplies(true, () => Nation.FarmDarkCrystalShard(quant)),
+                NulgathGem => Supplies(true, () => Nation.FarmGemofNulgath(quant)),
+                NulgathDiamond => Supplies(true, () => Nation.FarmDiamondofNulgath(quant)),
+                _ => throw new ArgumentException($"No Nation farm for '{item}'."),
+            };
+            if (!ok)
+                return false;
+        }
+        return !Bot.ShouldExit;
+    }
+
+    // VoidRefuge.Storyline, one quest per synced step.
+    private bool RunVoidRefugeStory(string prefix, Func<bool> needed)
+    {
+        const string M = "voidrefuge";
+        const ClassType F = ClassType.Farm;
+        return RunCoordinatedStoryChain($"{prefix}_VOID_REFUGE", new[]
+        {
+            StoryKill(9522, M, "Lightguard Paladin"),
+            StoryKill(9523, M, "Paladin Ascendant"),
+            StoryHunt(9524, M, F, StoryItems(12572), ("Nation Caster", "Void Engraving", 5)),
+            StoryKill(9525, M, "Nation Outrider"),
+            StoryHunt(9526, M, F, StoryItems(12573), ("Lightguard Paladin", "Paladin's Iudex Oath", 6),
+                ("Paladin Ascendant", "Ascendant's Iudex Oath", 3)),
+            StoryHunt(9527, M, F, new[] { (12574, 5) }, ("Nation Caster", "Void Tattoo", 3)),
+            StoryKill(9528, M, "Nation Outrider"),
+            StoryMapItems(9529, M, 12575, 12576, 12577),
+            StoryHunt(9530, M, F, null, ("Paladin Ascendant", "Shimmering Blood", 4),
+                ("Nation Outrider", "Caustic Blood", 8)),
+            StoryKill(9531, M, "Carnage", ClassType.Boss),
+        }, needed);
+    }
+
+    // VoidChasm.Storyline, one quest per synced step (needs the Void Refuge story).
+    private bool RunVoidChasmStory(string prefix, Func<bool> needed)
+    {
+        const string M = "voidchasm";
+        const ClassType F = ClassType.Farm;
+        return RunCoordinatedStoryChain($"{prefix}_VOID_CHASM", new[]
+        {
+            StoryKill(9543, M, "Paladin Ascendant"),
+            StoryKill(9544, M, "Nation Outrider"),
+            StoryHunt(9545, M, F, new[] { (12619, 6) }, ("Paladin Ascendant", "Alberic Seal", 3)),
+            StoryMapItems(9546, M, 12620, 12621),
+            StoryHunt(9547, M, F, StoryItems(12622), ("Nation Outrider", "Outrider's Keepsake", 4)),
+            StoryKill(9548, M, "Void Fang"),
+            StoryHunt(9549, M, F, StoryItems(12623, 12627, 12628), ("The Hushed", "Phantom's Sigh", 5)),
+            StoryHunt(9550, M, F, new[] { (12624, 4) }, ("The Hushed", "Blank Contract", 3),
+                ("Void Fang", "Fiendish Sinew", 6)),
+            StoryHunt(9551, M, ClassType.Boss, StoryItems(12625, 12626), ("Carnage", "Voided Blood Sample", 1)),
+            StoryKill(9552, M, "Carcano", ClassType.Boss),
+        }, needed);
+    }
+
+    // Originul_Questline + Fiendshard_QuestlineP1, one quest per synced step (both quests 7899 and 7900 need it).
+    private bool RunFiendshardStory(string prefix, Func<bool> needed)
+    {
+        const string O = "originul", M = "fiendshard";
+        const ClassType F = ClassType.Farm, B = ClassType.Boss;
+        return RunCoordinatedStoryChain($"{prefix}_ORIGINUL", new[]
+            {
+                StoryKill(7881, O, "Inquisitor Guard"),
+                StoryKill(7882, O, "Inquisitor Captain"),
+                StoryKill(7883, O, "Grand Inquisitor", B),
+                StoryHunt(7884, O, F, null, ("Inquisitor Guard", "Guard Bone Dust", 5),
+                    ("Inquisitor Captain", "Captain Bone Dust", 4),
+                    ("Grand Inquisitor", "Grand Inquisitor Bone Dust", 1)),
+                StoryKill(7885, O, "Bloodfiend"),
+                StoryKill(7886, O, "Bloodfiend"),
+                StoryCellHunt(7887, O, F, ("r7", "Left", "Dreadfiend", "Dreadfiend Executed", 5)),
+                StoryKill(7888, O, "Fiend Champion", B),
+                StoryCellHunt(7889, O, F, ("r10", "Top", "Bloodfiend", "Mutineer Crushed", 25)),
+            }, needed)
+            && RunCoordinatedStoryChain($"{prefix}_FIENDSHARD", new[]
+            {
+                new CoordinatedStoryStep(7892, M, "Rogue Fiend", c =>
+                {
+                    c.EnsureAccept(7892);
+                    c.KillMonster(M, "r2", "Left", "Rogue Fiend", "Rogue Fiends Defeated", 4);
+                    Story.MapItemQuest(7892, M, 7983);
+                }),
+                StoryCellHunt(7893, M, F, ("r2", "Left", "Rogue Fiend", "Fiends Interrogated", 3)),
+                StoryCellHunt(7894, M, F, ("r2", "Left", "Rogue Fiend", "Key Fragments Located", 4)),
+                new CoordinatedStoryStep(7895, M, "*", c =>
+                {
+                    c.EnsureAccept(7895);
+                    c.KillMonster(M, "r2", "Left", "Rogue Fiend", "Rogue Fiend Defeated", 5);
+                    c.KillMonster(M, "r5", "Left", "Paladin Fiend", "Paladin Fiend Defeated", 5);
+                    c.HuntMonster(M, "Void Knight", "Void Knight Defeated", 3);
+                    Story.MapItemQuest(7895, M, 7984);
+                }),
+                StoryKill(7896, M, "Paladin Fiend"),
+                StoryHunt(7897, M, B, null, ("Dirtlicker", "Dirtlicker Defeated", 1),
+                    ("Fiend Shard", "Dirtlicker's Fiend Shard Shattered", 5)),
+                new CoordinatedStoryStep(7898, M, "*", c =>
+                {
+                    c.EnsureAccept(7898);
+                    c.KillMonster(M, "r9", "Left", "Paladin Fiend", "Fiends Fended Off", 15);
+                    c.KillMonster(M, "r9", "Left", 15, 59059, 1);
+                    c.Jump("Enter", "Spawn");
+                    c.EnsureComplete(7898);
+                }, B),
+            }, needed);
+    }
+
+    // DarkWarLegionandNation.DoBoth, one quest per synced step. Both wars share slot 450: the Nation side
+    // (8584-8588) also raises it past 8580-8582, so only 8583 is left of the Legion side (same as the official).
+    // 8576 has the slot value of 8575, so the official skips it too.
+    private bool RunDarkWarStory(string prefix, Func<bool> needed)
+    {
+        const string R = "dagerecruit", L = "darkwarlegion";
+        const ClassType B = ClassType.Boss;
+
+        CoordinatedStoryStep KillThenItem(int questId, string monster, string item, int quant, int mapItem, int amount,
+            string? cell = null) =>
+            new(questId, R, monster, c =>
+            {
+                c.EnsureAccept(questId);
+                if (cell != null)
+                    c.KillMonster(R, cell, "Spawn", monster, item, quant);
+                else
+                    c.HuntMonster(R, monster, item, quant);
+                Story.MapItemQuest(questId, R, mapItem, amount);
+            });
+
+        return RunCoordinatedStoryChain($"{prefix}_DARK_WAR", new[]
+        {
+            StoryKill(8556, R, "Dark Makai"),
+            KillThenItem(8557, "Dreadfiend", "Fiend Energy Collected", 4, 9883, 4, "Enter"),
+            StoryCellHunt(8558, R, ClassType.Farm, ("Enter", "Spawn", "Dreadfiend", "Dreadfiend Defeated", 6)),
+            StoryMapItem(8559, R, 9884),
+            StoryCellHunt(8560, R, B, ("r3", "Left", "Graython", "Graython Defeated", 1)),
+            KillThenItem(8561, "Scared Wildcat", "Wildlife Cleared", 10, 9885, 1),
+            StoryCellHunt(8562, R, ClassType.Farm, ("Enter", "Spawn", "Dreadfiend", "Void Crystals", 3)),
+            KillThenItem(8563, "Scared Wildcat", "Death Charge", 10, 9885, 1),
+            StoryMapItem(8564, R, 9886),
+            StoryKill(8565, R, "Nuckelavee", B),
+            StoryKill(8566, R, "Bloodfiend"),
+            StoryKill(8567, R, "Bloodfiend"),
+            StoryMapItem(8568, R, 9887, 4),
+            StoryKill(8569, R, "Infernal Fiend"),
+            StoryKill(8570, R, "Smaras", B),
+            StoryHunt(8571, R, ClassType.Farm, null, ("Funa-yurei", "Funa-Yurei Defeated", 10)),
+            KillThenItem(8572, "Funa-yurei", "Yokai Energy", 4, 9888, 4),
+            StoryKill(8573, R, "Shadow Clone"),
+            StoryKill(8574, R, "Shadow Clone"),
+            StoryHunt(8575, R, B, null, ("Hebimaru", "Hebimaru Defeated", 1)),
+            StoryKill(8584, L, "Dreadfiend"),
+            StoryKill(8586, L, "Dreadfiend"),
+            StoryKill(8587, L, "Manslayer Fiend", B),
+            StoryKill(8588, L, "Dirtlicker", B),
+            StoryKill(8583, "darkwarnation", "Dage the Evil", B),
+        }, needed);
+    }
+
+    // TempleDelveMerge "Void Nation Caster" split: the Temple Siege / Temple Delve / Siege Fortress story one quest
+    // per synced step, each ingredient its own step, synced buy. As one step every account walked the 30 quests
+    // and the 22 Doomed Extract rounds alone, switching class twice per round (2026-12-29). Same official calls.
+    private bool RunRavenousVoidNationCaster(Func<bool> isDone)
+    {
+        CoreBots core = CoreBots.Instance;
+        const string P = "STEP4A_RAVENOUS_VNC";
+        const string Siege = "templesiege", Delve = "templedelve", Fortress = "siegefortress";
+        const ClassType B = ClassType.Boss, F = ClassType.Farm;
+        bool Needed() => !isDone();
+        bool Has(string item, int quant = 1) => core.CheckInventory(item, quant, toInv: false);
+
+        bool Chain(string zone, params CoordinatedStoryStep[] steps) =>
+            RunCoordinatedStoryChain($"{P}_{zone}", steps, isEnabled: Needed);
+
+        return Chain("SIEGE",
+                StoryHunt(9058, Siege, F, new[] { (11129, 8) }, ("Light Elemental", "Solidified Light", 8)),
+                StoryKill(9059, Siege, "Overdriven Paladin"),
+                new CoordinatedStoryStep(9060, Siege, "*", c =>
+                {
+                    c.EnsureAccept(9060);
+                    // By ID, like the official: the item names are duplicated.
+                    while (!Bot.ShouldExit && !c.CheckInventory(75700, 5))
+                        c.HuntMonster(Siege, "Overdriven Paladin");
+                    while (!Bot.ShouldExit && !c.CheckInventory(75701, 5))
+                        c.HuntMonster(Siege, "Light Elemental");
+                    c.EnsureComplete(9060);
+                }),
+                StoryMapItems(9061, Siege, 11130, 11131, 11132),
+                StoryHunt(9062, Siege, F, null, ("Overdriven Paladin", "Engraved Vambrace", 3),
+                    ("Light Elemental", "Elemental Bracelet", 3)),
+                StoryMapItemSet(9063, Siege, (11133, 6), (11134, 1)),
+                StoryKill(9064, Siege, "Doomed Beast"),
+                StoryKill(9065, Siege, "Doomed Troll"),
+                StoryHunt(9066, Siege, F, null, ("Doomed Troll", "Troll Tusks", 6), ("Doomed Beast", "Beast Eyes", 6)),
+                StoryKill(9067, Siege, "Doomed Oblivion", B))
+            && Chain("DELVE",
+                StoryKill(9080, Delve, "Overdriven Paladin"),
+                StoryHunt(9081, Delve, F, new[] { (11160, 2), (11161, 2) }, ("Doomed Troll", "Infested Troll Hide", 7)),
+                StoryHunt(9082, Delve, F, new[] { (11162, 4) }, ("Doomed Beast", "Beasts Freed", 6)),
+                new CoordinatedStoryStep(9083, Delve, "*", c =>
+                {
+                    c.EnsureAccept(9083);
+                    c.HuntMonster(Delve, "Delirious Elemental", "Fractured Light Shard", 4);
+                    c.HuntMonster(Delve, "Infested Nation", "Nation Eliminated", 4);
+                    Story.MapItemQuest(9083, Delve, 11163);
+                }),
+                StoryKill(9084, Delve, "Infested Nation"),
+                StoryKill(9085, Delve, "Delirious Elemental"),
+                StoryMapItemSet(9086, Delve, (11164, 3), (11165, 1)),
+                StoryHunt(9087, Delve, F, StoryItems(11166, 11167), ("Delirious Elemental", "Elemental Vanquished", 6)),
+                StoryHunt(9088, Delve, F, null, ("Delirious Elemental", "Frenzied Essence", 6),
+                    ("Infested Nation", "Nation Essence", 6)),
+                StoryKill(9089, Delve, "Doomed Fiend", B))
+            && Chain("FORTRESS",
+                StoryKill(9134, Fortress, "Legion Dreadmarch"),
+                StoryKill(9135, Fortress, "Legion Dread Knight"),
+                StoryMapItemSet(9136, Fortress, (11312, 4), (11313, 1)),
+                StoryHunt(9137, Fortress, F, null, ("Legion Dread Knight", "Knight Demolished", 6),
+                    ("Legion Dreadmarch", "Dreadmarch Demolished", 6)),
+                StoryKill(9138, Fortress, "Shadow Traitor"),
+                StoryHunt(9139, Fortress, F, new[] { (11314, 4) }, ("Shadow Traitor", "Traitor Subdued", 6)),
+                StoryHunt(9140, Fortress, F, new[] { (11315, 1) }, ("Enslaved Elemental", "Light Rune", 8)),
+                StoryHunt(9141, Fortress, F, new[] { (11316, 2) }, ("Shadow Traitor", "Traitor Interrogated", 5),
+                    ("Enslaved Elemental", "Light Strangled", 5)),
+                StoryKill(9142, Fortress, "Enslaved Astero", B),
+                StoryKill(9143, Fortress, "Dage the Evil", B))
+            && RunNationStock(P, isDone, (TaintedGem, 20), (DarkCrystal, 10), (NulgathDiamond, 40))
+            // Boss composition for the whole round (the Doomed Fiend needs it): no class switch between targets.
+            && RunArmyQuestFarm($"{P}_DOOMED_EXTRACT", Delve, Needed, "Doomed Extract", 22, 9090, 0, () =>
+            {
+                core.HuntMonster(Delve, "Delirious Elemental", "Elemental Study", 6);
+                core.HuntMonster(Delve, "Infested Nation", "Infestation Study", 6);
+                core.HuntMonster(Delve, "Doomed Fiend", "Fiend Worm");
+                Bot.Wait.ForPickup("Doomed Extract");
+            })
+            && RunCoordinatedHuntStep($"{P}_RITUALIST", 0, Delve, "Doomed Fiend", "Void Nation Ritualist",
+                role: B, isEnabled: Needed)
+            && RunCoordinatedTurnInStep($"{P}_BUY", isDone, isDone,
+                () => RavTempleDelveMerge.BuyAllMerge("Void Nation Caster"));
+    }
+
     // VoidAvengerScythe.SkewsQuests (5025 Eternal Rest) split (ravenous-split.md, phase 2): the boss drops
     // (Blightfang, Void Dragon, Dark Sepulchure, Avatar of Desolich, Burning Witch, Wind Elemental) are synced
     // Army hunts with the Boss composition; Nation currencies, Empowering/Juggernaut items and Void Auras are
@@ -20420,12 +20831,16 @@ public class ArmyFarmerJoeDoAll
                         Bot.Wait.ForPickup("Batwing Scythe");
                     }
                 }, targetMap: "darkoviagrave")
-            && Group("DARK_CRYSTAL", ClassType.Farm, () => Has("Dark Crystal Shard", 200),
-                () => Nation.FarmDarkCrystalShard(200))
+            && RunNationStock($"{P}_DEATH_SCYTHE", () => !Needed() || Has("Death Scythe of Nulgath"), (Uni13, 2),
+                (NulgathDiamond, 10))
             && Group("DEATH_SCYTHE", ClassType.Boss, () => Has("Death Scythe of Nulgath"),
                 () => RavEmpower.EmpoweringStuff())
+            && RunNationStock($"{P}_UNGODLY_REAVERS", () => !Needed() || Has("Ungodly Reavers of Nulgath"),
+                JuggernautMaterials)
             && Group("UNGODLY_REAVERS", ClassType.Boss, () => Has("Ungodly Reavers of Nulgath"),
                 () => RavJuggernaut.JuggItems(reward: JuggernautItemsofNulgath.RewardsSelection.Ungodly_Reavers_of_Nulgath))
+            // After the Reavers: they spend 50 Dark Crystal Shards.
+            && RunNationStock(P, () => !Needed(), (DarkCrystal, 200))
             && Hunt("SISYPHEAN", "dragonplane", "Wind Elemental", "Scythe of Sisyphean")
             && Hunt("HEART_OF_THE_VOID", "void", "Void Dragon", "Heart of the Void")
             && Hunt("ETERNAL_REST", "sepulchure", "Dark Sepulchure", "The Scythe of Eternal Rest")
