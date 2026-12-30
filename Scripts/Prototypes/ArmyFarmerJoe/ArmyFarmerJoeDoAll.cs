@@ -1100,7 +1100,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.Experience(10);
+                    RunWithBoostGear(BoostObjective.Exp, () => Farm.Experience(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -1214,7 +1214,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.Experience(25);
+                    RunWithBoostGear(BoostObjective.Exp, () => Farm.Experience(25));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -1711,7 +1711,7 @@ public class ArmyFarmerJoeDoAll
 
                     core.Logger("Level 30: Farming Sandsea Rep 10 for Master Ranger");
                     SetClass(ClassType.Farm);
-                    Farm.SandseaREP(10);
+                    FarmRepForArmy("Sandsea", 10, () => Farm.SandseaREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -1897,7 +1897,7 @@ public class ArmyFarmerJoeDoAll
 
                         core.Logger("Level 30: Farming Yokai Rep 10 for Imperial Chunin");
                         SetClass(ClassType.Farm);
-                        Farm.YokaiREP(10);
+                        FarmRepForArmy("Yokai", 10, () => Farm.YokaiREP(10));
                     },
                     (targetPlayerNumber, targetPlayerName) =>
                     {
@@ -2009,7 +2009,7 @@ public class ArmyFarmerJoeDoAll
 
                     core.Logger("Level 30: Farming Arcangrove Rep 10 for Shaman & Evolved Shaman");
                     SetClass(ClassType.Farm);
-                    Farm.ArcangroveREP(10);
+                    FarmRepForArmy("Arcangrove", 10, () => Farm.ArcangroveREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -2134,7 +2134,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     PrepareCombatLoadoutForArmy(ClassType.Farm);
-                    Farm.MythsongREP(4);
+                    FarmRepForArmy("Mythsong", 4, () => Farm.MythsongREP(4));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -2329,7 +2329,7 @@ public class ArmyFarmerJoeDoAll
                 () =>
                 {
                     SetClass(ClassType.Farm);
-                    Farm.BladeofAweREP(10, farmBoA: true);
+                    FarmRepForArmy("Blade of Awe", 10, () => Farm.BladeofAweREP(10, farmBoA: true));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -2792,11 +2792,11 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.Gold(30000);
+                    FarmGoldForArmy(30000);
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
-                    Army.CoordinateFollowAndCombat(targetPlayerName, compositionType: ClassType.Farm);
+                    HelpGoldFarm(targetPlayerName);
                 }
             )
         )
@@ -4161,9 +4161,8 @@ public class ArmyFarmerJoeDoAll
                     if (HasBB() || Farm.FactionRank("DoomWood") >= 10)
                         return;
 
-                    EnsureBestStaticBoostGearEquipped(BoostObjective.Rep);
                     SetClass(ClassType.Farm);
-                    Farm.DoomWoodREP(10);
+                    FarmRepForArmy("DoomWood", 10, () => Farm.DoomWoodREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -4188,9 +4187,8 @@ public class ArmyFarmerJoeDoAll
                     if (HasBB() || Farm.FactionRank("Embersea") >= 10)
                         return;
 
-                    EnsureBestStaticBoostGearEquipped(BoostObjective.Rep);
                     SetClass(ClassType.Farm);
-                    Farm.EmberseaREP(10);
+                    FarmRepForArmy("Embersea", 10, () => Farm.EmberseaREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -4385,7 +4383,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.RavenlossREP(10);
+                    FarmRepForArmy("Ravenloss", 10, () => Farm.RavenlossREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -5232,7 +5230,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.BladeofAweREP(minRep, farmBoA: needBladeOfAwe);
+                    FarmRepForArmy("Blade of Awe", minRep, () => Farm.BladeofAweREP(minRep, farmBoA: needBladeOfAwe));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -7104,7 +7102,7 @@ public class ArmyFarmerJoeDoAll
                                 : "❌")}]."
                     );
                     SetClass(ClassType.Farm);
-                    Farm.GlaceraREP(10);
+                    FarmRepForArmy("Glacera", 10, () => Farm.GlaceraREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -7823,7 +7821,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.ArcangroveREP(10);
+                    FarmRepForArmy("Arcangrove", 10, () => Farm.ArcangroveREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -7856,7 +7854,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.MythsongREP(10);
+                    FarmRepForArmy("Mythsong", 10, () => Farm.MythsongREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -9224,7 +9222,7 @@ public class ArmyFarmerJoeDoAll
 
                     core.ChangeAlignment(Alignment.Good);
                     SetClass(ClassType.Farm);
-                    Farm.GoodREP(4);
+                    FarmRepForArmy("Good", 4, () => Farm.GoodREP(4));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -9246,7 +9244,7 @@ public class ArmyFarmerJoeDoAll
 
                     core.ChangeAlignment(Alignment.Good);
                     SetClass(ClassType.Farm);
-                    Farm.GoodREP(10);
+                    FarmRepForArmy("Good", 10, () => Farm.GoodREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -9279,7 +9277,7 @@ public class ArmyFarmerJoeDoAll
                     if (!Is5463Done())
                     {
                         if (Bot.Player.Gold < 500000)
-                            Farm.Gold(500000);
+                            FarmGoldForArmy(500000);
                         Story.BuyQuest(5463, "darkthronehub", 1308, "Exalted Paladin Seal");
                     }
                 }
@@ -10257,7 +10255,7 @@ public class ArmyFarmerJoeDoAll
                         if (!core.CheckInventory("Arcane Quill"))
                         {
                             if (Bot.Player.Gold < 100000)
-                                Farm.Gold(100000);
+                                FarmGoldForArmy(100000);
                             core.BuyItem("spellcraft", 693, "Gold Voucher 100k");
                             core.BuyItem("spellcraft", 693, 17391, 1, shopItemID: 7685);
                         }
@@ -10426,16 +10424,13 @@ public class ArmyFarmerJoeDoAll
                     return;
 
                 SetClass(ClassType.Farm);
-                Farm.Gold(goldAmount);
+                FarmGoldForArmy(goldAmount);
                 _syncedClassType = ClassType.None;
                 SetClass();
             },
             (targetPlayerNumber, targetPlayerName) =>
             {
-                Army.CoordinateFollowAndCombat(
-                    targetPlayerName,
-                    compositionType: ClassType.Farm
-                );
+                HelpGoldFarm(targetPlayerName);
             }
         );
     }
@@ -10558,7 +10553,8 @@ public class ArmyFarmerJoeDoAll
                                 log: false
                             );
                             LeaveCombatRoomForEquipmentChange();
-                            core.EnsureComplete(8736);
+                            // The rep comes from this turn-in, not from the hunts.
+                            FarmRepForArmy("Blacksmithing", targetRank, () => core.EnsureComplete(8736));
                             roundCompleted = true;
                         },
                         (targetPlayerNumber, targetPlayerName) =>
@@ -13456,7 +13452,7 @@ public class ArmyFarmerJoeDoAll
                     if (HasShaman() || Farm.FactionRank("Arcangrove") >= 10)
                         return;
                     SetClass(ClassType.Farm);
-                    Farm.ArcangroveREP(10);
+                    FarmRepForArmy("Arcangrove", 10, () => Farm.ArcangroveREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -13810,7 +13806,7 @@ public class ArmyFarmerJoeDoAll
                 () =>
                 {
                     SetClass(ClassType.Farm);
-                    Farm.GlaceraREP();
+                    FarmRepForArmy("Glacera", 10, () => Farm.GlaceraREP());
                 })
             && Hunt("FROSTSLAYER", 0, "iceplane", "Enfield", "FrostSlayer", 1, NeedsAttunement)
             // Legion Lich Lord (lv 85, 848k HP): Army composition, never the official dodge class.
@@ -14090,7 +14086,7 @@ public class ArmyFarmerJoeDoAll
                     )
                         return;
                     SetClass(ClassType.Farm);
-                    Farm.ChronoSpanREP(10);
+                    FarmRepForArmy("ChronoSpan", 10, () => Farm.ChronoSpanREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -14112,7 +14108,7 @@ public class ArmyFarmerJoeDoAll
                     )
                         return;
                     SetClass(ClassType.Farm);
-                    Farm.YokaiREP(10);
+                    FarmRepForArmy("Yokai", 10, () => Farm.YokaiREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -14677,7 +14673,7 @@ public class ArmyFarmerJoeDoAll
             () =>
             {
                 SetClass(ClassType.Farm);
-                Farm.LoremasterREP(4);
+                FarmRepForArmy("Loremaster", 4, () => Farm.LoremasterREP(4));
             })
             && RunSoloOkStep("STEP3B_DOT_7716_MYTHS_BUY",
             () => IsDoTQuestDone(Q) || core.CheckInventory("Myths of Lore"),
@@ -15336,7 +15332,7 @@ public class ArmyFarmerJoeDoAll
                 () =>
                 {
                     SetClass(ClassType.Farm);
-                    Farm.BladeofAweREP(6, true);
+                    FarmRepForArmy("Blade of Awe", 6, () => Farm.BladeofAweREP(6, true));
                 })
             && RunDoTMysteriousEgg()
             && RunDoTFight(Q, "CONQUERED_PAST", "chaoslord", "*", ClassType.Boss,
@@ -15548,7 +15544,7 @@ public class ArmyFarmerJoeDoAll
                 () =>
                 {
                     SetClass(ClassType.Farm);
-                    Farm.Experience(50);
+                    RunWithBoostGear(BoostObjective.Exp, () => Farm.Experience(50));
                 })
             && RunSuppliesStep("STEP3B_AF_UNI13", () => HasContract() || Has(Nation.Uni(13), 3),
                 () => FarmNationSupplies(Nation.Uni(13), 3, false, () => Nation.FarmUni13(3)))
@@ -16097,29 +16093,35 @@ public class ArmyFarmerJoeDoAll
     // Bone Sigil.
     private void FarmMeditationForBlademasterScroll(CoreBots core)
     {
+        void RankUp(string className)
+        {
+            if (!HasRank10Class(className))
+                RunWithBoostGear(BoostObjective.ClassPoints, () => Adv.RankUpClass(className));
+        }
+
         core.AddDrop("Meditation");
         int questId;
         if (core.CheckInventory(22933))
         {
             questId = 7412;
-            Adv.RankUpClass("BladeMaster");
+            RankUp("BladeMaster");
         }
         else if (core.CheckInventory(22859))
         {
             questId = 7411;
-            Adv.RankUpClass("BladeMaster");
+            RankUp("BladeMaster");
         }
         else if (core.CheckInventory(53836))
         {
             questId = 7413;
-            Adv.RankUpClass("SwordMaster");
+            RankUp("SwordMaster");
         }
         else
         {
             if (!core.CheckInventory("SwordMaster"))
                 SM.GetSwordMaster();
             questId = 7414;
-            Adv.RankUpClass("SwordMaster");
+            RankUp("SwordMaster");
         }
 
         SetClass(ClassType.Solo);
@@ -16941,7 +16943,7 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     PrepareCombatLoadoutForArmy(ClassType.Farm);
-                    Farm.EvilREP(10);
+                    FarmRepForArmy("Evil", 10, () => Farm.EvilREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -17326,7 +17328,7 @@ public class ArmyFarmerJoeDoAll
                         Bot.Wait.ForPickup("Gravelyn's Blessing");
                         return;
                     }
-                    Farm.EvilREP(10);
+                    FarmRepForArmy("Evil", 10, () => Farm.EvilREP(10));
                     SubQuest(5457,
                         () => core.HuntMonsterMapID("necrodungeon", 9, "Essence of the Doomlord", log: false),
                         "Gravelyn's Blessing");
@@ -17372,8 +17374,8 @@ public class ArmyFarmerJoeDoAll
                 () =>
                 {
                     SetClass(ClassType.Farm);
-                    Farm.Gold(1000000);
-                    Farm.EvilREP(10);
+                    FarmGoldForArmy(1000000);
+                    FarmRepForArmy("Evil", 10, () => Farm.EvilREP(10));
                     core.BuyItem("shadowfall", 1639, "Royal ShadowScythe Blade", shopItemID: 26666);
                 })
             && solo("9414_SOH_LORES_CHAMPION_SEAL",
@@ -17423,7 +17425,7 @@ public class ArmyFarmerJoeDoAll
             });
 
         return RunGroupFarmStep($"{prefix}_ADK_6795_EVIL_REP", ClassType.Farm,
-                () => QuestOrReward(6795) || Farm.FactionRank("Evil") >= 7, () => Farm.EvilREP(7))
+                () => QuestOrReward(6795) || Farm.FactionRank("Evil") >= 7, () => FarmRepForArmy("Evil", 7, () => Farm.EvilREP(7)))
             && fight("9414_ADK_6795_UNDEAD_ENERGY", "battleunderb", "*", () => Part(6795, "Undead Energy", 1800),
                 () => Farm.BattleUnderB("Undead Energy", 1800), ClassType.Farm)
             && fight("9414_ADK_6795_HUMAN_SOULS", "noxustower", "*", () => Part(6795, "Human Souls", 500), () =>
@@ -17736,9 +17738,8 @@ public class ArmyFarmerJoeDoAll
                     if (IsAllCapesDone() || core.isCompletedBefore(8743, log: false) || Farm.FactionRank("Good") >= 10)
                         return;
 
-                    EnsureBestStaticBoostGearEquipped(BoostObjective.Rep);
                     PrepareCombatLoadoutForArmy(ClassType.Farm);
-                    Farm.GoodREP(10);
+                    FarmRepForArmy("Good", 10, () => Farm.GoodREP(10));
                 },
                 (targetPlayerNumber, targetPlayerName) =>
                 {
@@ -17849,7 +17850,7 @@ public class ArmyFarmerJoeDoAll
                 () =>
                 {
                     SetClass(ClassType.Farm);
-                    Farm.BladeofAweREP(AweRank(), false);
+                    FarmRepForArmy("Blade of Awe", AweRank(), () => Farm.BladeofAweREP(AweRank(), false));
                 })
             && Relic("Pauldron", 4160, 15, 15, "gravestrike", "Ultra Akriloth")
             && Relic("Breastplate", 4163, 10, 10, "aqlesson", "Carnax")
@@ -18226,7 +18227,7 @@ public class ArmyFarmerJoeDoAll
         if (!Solo("YEW_REP", () => HasSOF() || Farm.FactionRank("Yew Mountains") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
-                Farm.YewMountainsREP(10);
+                FarmRepForArmy("Yew Mountains", 10, () => Farm.YewMountainsREP(10));
             }))
             return false;
 
@@ -18582,12 +18583,12 @@ public class ArmyFarmerJoeDoAll
         if (!Solo("SOMNIA_REP", () => !NeedArmors() || Farm.FactionRank("Somnia") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
-                Farm.SomniaREP();
+                FarmRepForArmy("Somnia", 10, () => Farm.SomniaREP());
             })
             || !Solo("FISHING_REP", () => !NeedArmors() || Farm.FactionRank("Fishing") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
-                Farm.FishingREP();
+                FarmRepForArmy("Fishing", 10, () => Farm.FishingREP());
             })
             || !Solo("JOHNNYFISH", () => !NeedArmors() || core.CheckInventory(johnnyfishId, toInv: false), () =>
                 core.BuyItem("greenguardwest", 363, johnnyfishId, shopItemID: 15252)))
@@ -19966,7 +19967,7 @@ public class ArmyFarmerJoeDoAll
             && RunGroupFarmStep("STEP4A_AI_C16_ARCANGROVE_REP", F,
                 () => !AINeedCard(16) || AIHas("Arcangrove Tower House") || AIHas("Arcangrove Blueprint")
                     || Farm.FactionRank("Arcangrove") >= 10,
-                () => Farm.ArcangroveREP(), "arcangrove")
+                () => FarmRepForArmy("Arcangrove", 10, () => Farm.ArcangroveREP()), "arcangrove")
             && AIMatQuest(16, "TOWER_BUILDING", "Arcangrove Tower House", "Building Material", () => 25, F, null,
                 new[] { 6915 }, () =>
                 {
@@ -20398,7 +20399,7 @@ public class ArmyFarmerJoeDoAll
                     Bot.Wait.ForPickup("Gravelyn's Blessing");
                     return;
                 }
-                Farm.EvilREP(10);
+                FarmRepForArmy("Evil", 10, () => Farm.EvilREP(10));
                 SubQuest(5457, () => core.HuntMonsterMapID("necrodungeon", 9, "Essence of the Doomlord", log: false),
                     "Gravelyn's Blessing");
             })
@@ -20439,7 +20440,7 @@ public class ArmyFarmerJoeDoAll
                         new ArchPaladin().GetAP(false, true);
                     }
                     SetClass(ClassType.Farm);
-                    Farm.Gold(100000);
+                    FarmGoldForArmy(100000);
                 })
             // /darkthronehub has a room limit of 1: a buy barrier like BRACKET70_AP_BUY.
             && RunCoordinatedTurnInStep($"{P}_AP_ARMOR_BUY",
@@ -20798,8 +20799,8 @@ public class ArmyFarmerJoeDoAll
         }
 
         return Army.RunUnlessDone($"{prefix}_DRAKATH_BLOD", () => RunBlodSteps($"{prefix}_DRAKATH_BLOD", NeedToken))
-            && Solo("CHAOS_REP", () => !NeedMats() || Farm.FactionRank("Chaos") >= 10, () => Farm.ChaosREP(), F)
-            && Solo("BLADE_OF_AWE", () => !NeedMats() || AweHas("Blade of Awe"), () => Farm.BladeofAweREP(6, true), F)
+            && Solo("CHAOS_REP", () => !NeedMats() || Farm.FactionRank("Chaos") >= 10, () => FarmRepForArmy("Chaos", 10, () => Farm.ChaosREP()), F)
+            && Solo("BLADE_OF_AWE", () => !NeedMats() || AweHas("Blade of Awe"), () => FarmRepForArmy("Blade of Awe", 6, () => Farm.BladeofAweREP(6, true)), F)
             && RunSuppliesStep($"{prefix}_DRAKATH_UNI13", () => !NeedMats() || AweHas(Nation.Uni(13), 3),
                 () =>
                 {
@@ -21509,7 +21510,7 @@ public class ArmyFarmerJoeDoAll
             && RunSoloOkStep($"{P}_EVIL_REP", () => !Needed() || Farm.FactionRank("Evil") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
-                Farm.EvilREP();
+                FarmRepForArmy("Evil", 10, () => Farm.EvilREP());
             })
             && RunCoordinatedCombatStep($"{P}_BATWING_SCYTHE", () => !Needed() || Has("Batwing Scythe"),
                 () => !Needed() || Has("Batwing Scythe"), "Blightfang", ClassType.Boss, () =>
@@ -21595,7 +21596,7 @@ public class ArmyFarmerJoeDoAll
 
         return Army.RunUnlessDone(P, () =>
             RunGroupFarmStep($"{P}_REP", ClassType.Farm, () => HasScythe() || Farm.FactionRank("Hollowborn") >= 9,
-                () => Farm.HollowbornREP(9))
+                () => FarmRepForArmy("Hollowborn", 9, () => Farm.HollowbornREP(9)))
             && Part("MINION", "Hollowborn Reaper's Minion", 150, 2000, 2)
             && Part("DAGGERS", "Hollowborn Reaper's Daggers", 250, 3000, 5)
             && Part("KAMAS", "Hollowborn Reaper's Kamas", 250, 3000, 5)
@@ -21824,7 +21825,7 @@ public class ArmyFarmerJoeDoAll
                 (step, done, work) => AweSolo(step.Replace("9414", "8040"), done, work))
             || !AweSolo("8040_BLADE_OF_AWE",
                 () => !AweNeed8040() || (AweHas("Blade of Awe") && Farm.FactionRank("Blade of Awe") >= 10),
-                () => Farm.BladeofAweREP(10, true), F)
+                () => FarmRepForArmy("Blade of Awe", 10, () => Farm.BladeofAweREP(10, true)), F)
             || !AweHunt("8040_MIRROR_SHIELD", AweNeed8040, 8040, "cornelis", "Gargoyle", "Mirror Shield Fragment", 50, F,
                 "Side1", "Left")
             || !AweTurnIn("8040_TURNIN", () => !AweNeed8040(), () =>
@@ -22141,7 +22142,7 @@ public class ArmyFarmerJoeDoAll
                 }, skipMapVerify: true))
             && RunGroupFarmStep("STEP4A_AWE_8041_J6_CHRONOSPAN_REP", F,
                 () => !AweNeed8041() || AweQDone(2834) || Farm.FactionRank("ChronoSpan") >= 2,
-                () => Farm.ChronoSpanREP(2), "thespan")
+                () => FarmRepForArmy("ChronoSpan", 2, () => Farm.ChronoSpanREP(2)), "thespan")
             && Chain("HYPERSPACE",
                 new CoordinatedStoryStep(2834, "thespan", "*", c =>
                 {
@@ -22649,12 +22650,12 @@ public class ArmyFarmerJoeDoAll
             || !KESolo("GOOD_REP", () => KEDone() || Farm.FactionRank("Good") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
-                Farm.GoodREP(10);
+                FarmRepForArmy("Good", 10, () => Farm.GoodREP(10));
             })
             || !KESolo("SWORDHAVEN_REP", () => KEDone() || Farm.FactionRank("Swordhaven") >= 10, () =>
             {
                 SetClass(ClassType.Farm);
-                Farm.SwordhavenREP();
+                FarmRepForArmy("Swordhaven", 10, () => Farm.SwordhavenREP());
             }))
             return false;
 
@@ -23346,6 +23347,10 @@ public class ArmyFarmerJoeDoAll
         if (Army.IsRehearsing)
             return;
 
+        // Steps that only call SetClass would farm in the last boss' race set.
+        if (targetType == ClassType.Farm && _raceGearActive)
+            EnsureBestStaticBoostGearEquipped();
+
         if (System.Threading.Interlocked.Exchange(ref _setClassBusy, 1) == 1)
         {
             CoreBots.Instance.Logger("SetClass is already running, skipping the overlapping call.");
@@ -23661,19 +23666,20 @@ public class ArmyFarmerJoeDoAll
         ClassType role,
         string? targetMap = null,
         bool singlePlayerMap = false,
-        bool damageFirst = false
+        bool damageFirst = false,
+        string? targetMonster = null
     )
     {
         _singlePlayerMapDamageFirst = damageFirst;
         _singlePlayerMapLoadout =
             role != ClassType.Farm && (singlePlayerMap || Army.IsSinglePlayerMap(targetMap));
-        string? targetRace = role == ClassType.Boss ? DetectCurrentCellMonsterRace() : null;
+        // Race of the monster this step fights, never of the one left behind. Unknown until the map was visited once.
+        BoostObjective objective = role == ClassType.Boss ? BoostObjective.Combat : BoostObjective.Balanced;
+        bool useRace = role != ClassType.Farm;
+        string? targetRace = useRace ? ResolveTargetRace(targetMap, targetMonster) : null;
         if (Bot.Player.InCombat || Bot.Monsters.CurrentMonsters.Count > 0)
             LeaveCombatRoomForEquipmentChange();
-        EnsureBestStaticBoostGearEquipped(
-            role == ClassType.Boss ? BoostObjective.Combat : BoostObjective.Balanced,
-            targetRace
-        );
+        EnsureBestStaticBoostGearEquipped(objective, targetRace);
         SetClass(role);
         string? activeClass = Bot.Player.CurrentClass?.Name;
         if (!string.IsNullOrWhiteSpace(activeClass))
@@ -23699,6 +23705,14 @@ public class ArmyFarmerJoeDoAll
                     Army.PublishMapUnsafeSpawn(unsafeMap);
                     LeaveCombatRoomForEquipmentChange();
                 }
+            }
+
+            // First visit: the race is only known now. Swap only while it is safe here; otherwise the next loadout does.
+            if (useRace && targetRace == null)
+            {
+                targetRace = ResolveTargetRace(targetMap, targetMonster);
+                if (targetRace != null && !Bot.Player.InCombat && Bot.Monsters.CurrentMonsters.Count == 0)
+                    EnsureBestStaticBoostGearEquipped(objective, targetRace);
             }
         }
 
@@ -23824,6 +23838,19 @@ public class ArmyFarmerJoeDoAll
 
     private void RankUpClassForArmy(string className)
     {
+        try
+        {
+            RankUpClassForArmyInner(className);
+        }
+        finally
+        {
+            // Gear is not swapped here (others may still be fighting): the next loadout picks it again.
+            _activeBoostObjective = BoostObjective.Balanced;
+        }
+    }
+
+    private void RankUpClassForArmyInner(string className)
+    {
         if (string.IsNullOrWhiteSpace(className) || Bot.ShouldExit)
             return;
 
@@ -23938,7 +23965,7 @@ public class ArmyFarmerJoeDoAll
                     return;
 
                 SetClass(ClassType.Farm);
-                FarmBlacksmithingRank4();
+                FarmRepForArmy("Blacksmithing", 4, FarmBlacksmithingRank4);
             },
             (targetPlayerNumber, targetPlayerName) =>
             {
@@ -24252,37 +24279,47 @@ public class ArmyFarmerJoeDoAll
         return null;
     }
 
-    private string? DetectCurrentCellMonsterRace()
+    // "map|monster" -> race, learned on the first visit so later loadouts know it before joining.
+    private readonly Dictionary<string, string> _targetRaceCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Race of <paramref name="monster"/> on <paramref name="map"/>, or null when unknown or mixed (the
+    /// loadout then uses the average of all races). "*" only counts when the whole map has one race.
+    /// </summary>
+    private string? ResolveTargetRace(string? map, string? monster)
     {
+        if (string.IsNullOrWhiteSpace(map))
+            return null;
+
+        string mapName = map.Trim().Split('-')[0];
+        string monsterName = string.IsNullOrWhiteSpace(monster) ? "*" : monster.Trim();
+        string key = $"{mapName}|{monsterName}";
+        if (_targetRaceCache.TryGetValue(key, out string? known))
+            return known;
+
+        if (!string.Equals(Bot.Map?.Name, mapName, StringComparison.OrdinalIgnoreCase))
+            return null;
+
         try
         {
-            string? targetRace = NormalizeMonsterRace(
-                Bot.Flash.GetGameObject("world.myAvatar.target.objData.sRace")
-            );
-            if (!string.IsNullOrEmpty(targetRace))
-                return targetRace;
+            var monsters = Bot.Monsters.MapMonsters.Where(m => m != null).ToList();
+            if (monsterName != "*")
+                monsters = monsters
+                    .Where(m => string.Equals(m.Name?.Trim(), monsterName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
 
-            if (Bot.Monsters?.CurrentMonsters != null)
-            {
-                foreach (var monster in Bot.Monsters.CurrentMonsters)
-                {
-                    if (monster == null || !monster.Alive || monster.MapID <= 0)
-                        continue;
+            List<string?> races = monsters.Select(m => NormalizeMonsterRace(m.Race)).Distinct().ToList();
+            if (races.Count != 1 || races[0] == null)
+                return null;
 
-                    string? race = NormalizeMonsterRace(
-                        Bot.Flash.GetGameObject($"world.monsters.{monster.MapID}.objData.sRace")
-                    );
-                    if (!string.IsNullOrEmpty(race))
-                        return race;
-                }
-            }
+            _targetRaceCache[key] = races[0]!;
+            return races[0];
         }
         catch
         {
-            // Ignore transient Flash lookup errors when not in combat or map is transitioning.
+            // Monster data can be missing while the map is still loading.
+            return null;
         }
-
-        return null;
     }
 
     private static double ScoreStaticLoadout(
@@ -24518,8 +24555,16 @@ public class ArmyFarmerJoeDoAll
         return pruned;
     }
 
-    private List<InventoryItem> ResolveBestStaticBoostSwaps(string? targetRace = null)
+    private List<InventoryItem> ResolveBestStaticBoostSwaps(string? targetRace = null) =>
+        ResolveBestStaticBoostSwaps(targetRace, out _, out _);
+
+    private List<InventoryItem> ResolveBestStaticBoostSwaps(
+        string? targetRace,
+        out double currentScore,
+        out double bestScore
+    )
     {
+        currentScore = bestScore = 0;
         var swaps = new List<InventoryItem>();
         if (ShouldPreserveEquippedGear() || Bot.Inventory == null)
             return swaps;
@@ -24561,7 +24606,7 @@ public class ArmyFarmerJoeDoAll
             out BoostCandidate curH
         );
 
-        double currentScore = ScoreStaticLoadout(
+        currentScore = ScoreStaticLoadout(
             curW.Profile,
             curA.Profile,
             curC.Profile,
@@ -24570,7 +24615,7 @@ public class ArmyFarmerJoeDoAll
             _activeBoostObjective,
             targetRace
         );
-        double bestScore = currentScore;
+        bestScore = currentScore;
         int bestEquippedCount =
             (curW.IsEquipped ? 1 : 0)
             + (curA.IsEquipped ? 1 : 0)
@@ -24701,20 +24746,29 @@ public class ArmyFarmerJoeDoAll
         if (Army.IsRehearsing)
             return;
 
-        if (objective.HasValue)
-            _activeBoostObjective = objective.Value;
+        // No objective = Balanced, never whatever the previous step farmed.
+        _activeBoostObjective = objective ?? BoostObjective.Balanced;
+        _raceGearActive = !string.IsNullOrEmpty(targetRace);
 
         if (Bot.ShouldExit || ShouldPreserveEquippedGear())
             return;
 
-        if (string.IsNullOrEmpty(targetRace) && _activeBoostObjective == BoostObjective.Combat)
-            targetRace = DetectCurrentCellMonsterRace();
-
-        List<InventoryItem> swaps = ResolveBestStaticBoostSwaps(targetRace);
+        List<InventoryItem> swaps = ResolveBestStaticBoostSwaps(
+            targetRace,
+            out double currentScore,
+            out double bestScore
+        );
         if (swaps.Count == 0)
             return;
 
         CoreBots core = CoreBots.Instance;
+        core.Logger(
+            $"BoostGear: {_activeBoostObjective} set (target race: {targetRace ?? "any"}), score "
+                + currentScore.ToString("F0", CultureInfo.InvariantCulture)
+                + " -> "
+                + bestScore.ToString("F0", CultureInfo.InvariantCulture)
+                + $", {swaps.Count} item(s) to swap."
+        );
         LeaveCombatRoomForEquipmentChange();
         if (!Army.EnsureOutOfCombatForEquip("boost gear"))
             return;
@@ -24779,6 +24833,42 @@ public class ArmyFarmerJoeDoAll
         }
     }
 
+    // True while the worn set was picked for one race, so a farm step does not keep it.
+    private bool _raceGearActive;
+
+    // Wears the best owned set for one kind of farm, runs it, then goes back to the Balanced set.
+    // Swapping stops the skills, so they are started again before the farm.
+    private void RunWithBoostGear(BoostObjective objective, Action farm)
+    {
+        EnsureBestStaticBoostGearEquipped(objective);
+        Army.EnsureSkillRotationActive();
+        farm();
+        EnsureBestStaticBoostGearEquipped(BoostObjective.Balanced);
+    }
+
+    private void FarmGoldForArmy(int amount)
+    {
+        if (Bot.Player.Gold < amount)
+            RunWithBoostGear(BoostObjective.Gold, () => Farm.Gold(amount));
+    }
+
+    // Rank already reached: no swap, but still run it (Blade of Awe also buys the weapon).
+    private void FarmRepForArmy(string faction, int rank, Action farm)
+    {
+        if (Farm.FactionRank(faction) >= rank)
+            farm();
+        else
+            RunWithBoostGear(BoostObjective.Rep, farm);
+    }
+
+    // /goto fails into /battlegrounde, where Farm.Gold runs from Lv 61: helpers join the map by name.
+    private void HelpGoldFarm(string targetPlayerName) =>
+        Army.CoordinateFollowAndCombat(
+            targetPlayerName,
+            compositionType: ClassType.Farm,
+            targetMap: Bot.Player.Level >= 61 ? "battlegrounde" : null
+        );
+
     // AQW refuses to equip a weapon/cape/helm that was never enhanced (Lv 0, e.g. a freshly bought
     // Cape of Awe), so give it a basic enhancement first. Returns true when it enhanced something,
     // so the caller can run the full enhancement pass (specials) once the item is worn.
@@ -24812,6 +24902,7 @@ public class ArmyFarmerJoeDoAll
         const int maxWorkAttempts = 2;
         int workAttempts = 0;
         bool skippedRemainingUpgrades = false;
+        _activeBoostObjective = BoostObjective.Balanced;
 
         bool IsComplete()
         {
@@ -25528,7 +25619,7 @@ public class ArmyFarmerJoeDoAll
                         ApplyEffectiveSubgroupRoomSettings(objectiveName, 0);
 
                     attempts++;
-                    PrepareCombatLoadoutForArmy(role, targetMap);
+                    PrepareCombatLoadoutForArmy(role, targetMap, targetMonster: helpMonster);
                     work();
 
                     if (liveDoneCheck())
@@ -25572,7 +25663,7 @@ public class ArmyFarmerJoeDoAll
                 {
                     if (autoDetectCap)
                         ApplyEffectiveSubgroupRoomSettings(objectiveName, 0);
-                    PrepareCombatLoadoutForArmy(role, targetMap);
+                    PrepareCombatLoadoutForArmy(role, targetMap, targetMonster: helpMonster);
                 },
                 resolveSubgroupCap: autoDetectCap ? () => ProbeMapSubgroupCapForArmy(targetMap) : null,
                 targetMap: targetMap,
@@ -26497,7 +26588,8 @@ public class ArmyFarmerJoeDoAll
                     maxWorkAttempts: 5,
                     prepareForCombat: () => PrepareCombatLoadoutForArmy(
                         step.Role,
-                        step.SkipMapVerify ? null : step.Map
+                        step.SkipMapVerify ? null : step.Map,
+                        targetMonster: step.HelpMonster
                     ),
                     // Always plan the room split from the step map (static per step, so every account
                     // takes the same MAPCAP barrier).
@@ -26931,13 +27023,10 @@ public class ArmyFarmerJoeDoAll
                         return;
 
                     SetClass(ClassType.Farm);
-                    Farm.Gold(20000);
+                    FarmGoldForArmy(20000);
                 },
                 (targetPlayerNumber, targetPlayerName) =>
-                    Army.CoordinateFollowAndCombat(
-                        targetPlayerName,
-                        compositionType: ClassType.Farm
-                    )
+                    HelpGoldFarm(targetPlayerName)
             )
         )
             return false;
@@ -27978,27 +28067,10 @@ public class ArmyFarmerJoeDoAll
         if (
             !Army.AllPlayersSatisfy($"{objectivePrefix}_LOO_DAY_7156_SKIP", () => nextQuestId != 7156)
             && (
-                !RunCoordinatedCombatStep(
+                !RunCoordinatedGoldStep(
                 $"{objectivePrefix}_LOO_7156_GOLD",
-                () =>
-                    nextQuestId != 7156
-                    || core.CheckInventory("Dreadrock Donation Receipt", 1, toInv: false)
-                    || Bot.Player.Gold >= 1000000,
-                () =>
-                    nextQuestId != 7156
-                    || core.CheckInventory("Dreadrock Donation Receipt", 1, toInv: false)
-                    || Bot.Player.Gold >= 1000000,
-                "*",
-                ClassType.Farm,
-                () =>
-                {
-                    if (Bot.Player.Gold < 1000000)
-                    {
-                        Farm.Gold(1000000);
-                        _syncedClassType = ClassType.None;
-                        SetClass();
-                    }
-                }
+                1000000,
+                () => nextQuestId != 7156 || core.CheckInventory("Dreadrock Donation Receipt", 1, toInv: false)
             )
             || !RunCoordinatedTurnInStep(
                 $"{objectivePrefix}_LOO_7156_SHOPS",
@@ -28126,27 +28198,10 @@ public class ArmyFarmerJoeDoAll
         if (
             !Army.AllPlayersSatisfy($"{objectivePrefix}_LOO_DAY_7158_SKIP", () => nextQuestId != 7158)
             && (
-                !RunCoordinatedCombatStep(
+                !RunCoordinatedGoldStep(
                 $"{objectivePrefix}_LOO_7158_GOLD",
-                () =>
-                    nextQuestId != 7158
-                    || core.CheckInventory("Chaoroot", 15, toInv: false)
-                    || Bot.Player.Gold >= 500000,
-                () =>
-                    nextQuestId != 7158
-                    || core.CheckInventory("Chaoroot", 15, toInv: false)
-                    || Bot.Player.Gold >= 500000,
-                "*",
-                ClassType.Farm,
-                () =>
-                {
-                    if (Bot.Player.Gold < 500000)
-                    {
-                        Farm.Gold(500000);
-                        _syncedClassType = ClassType.None;
-                        SetClass();
-                    }
-                }
+                500000,
+                () => nextQuestId != 7158 || core.CheckInventory("Chaoroot", 15, toInv: false)
             )
             || !RunCoordinatedTurnInStep(
                 $"{objectivePrefix}_LOO_7158_CHAOROOT",
@@ -28427,7 +28482,7 @@ public class ArmyFarmerJoeDoAll
                     UnbankIfOwned("Lure of Order");
                     if (!core.CheckInventory("Lure of Order"))
                     {
-                        Farm.FishingREP(7);
+                        FarmRepForArmy("Fishing", 7, () => Farm.FishingREP(7));
                         LeaveCombatRoomForEquipmentChange();
                         core.BuyItem("greenguardwest", 363, "Lure of Order");
                     }
