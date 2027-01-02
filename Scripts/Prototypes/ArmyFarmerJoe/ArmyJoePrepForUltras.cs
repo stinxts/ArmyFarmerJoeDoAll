@@ -1,6 +1,6 @@
 /*
 name: Army Joe Prep For Ultras
-description: Synchronized 4 to 7 account preparation for the UltrasLW scripts: only the classes, enhancements, weapon and stories they need.
+description: Synchronized 4 to 7 account preparation for the UltrasLW scripts: only the classes, enhancements, weapon and stories they need. Lord of Order is daily locked: 10 quests, one per day, so run this script once a day until you have it.
 tags: army, ultra, ultras, prep, preparation, lonewolf, LR, SC, AP, LoO, VDK
 */
 // Every other type reaches this script through the ArmyFarmerJoeDoAll.cs include.
@@ -257,8 +257,12 @@ public class ArmyJoePrepForUltras
         return ReachLevel(75) && InvokeBool("RunStep3AHealerPrep");
     }
 
+    // Daily locked: 10 quests (7156-7165), one per day.
     private bool RunLordOfOrder(string prefix)
     {
+        if (prefix == "PREP" && !HasClass("Lord of Order"))
+            Core.Logger("DISCLAIMER: Lord of Order is daily locked (10 quests, one per day). "
+                + "Each run does at most one of them: run this script once a day until you have it.");
         if (!InvokeBool("RunLordOfOrderProgression", prefix))
             return false;
         Invoke("BankQuestExtras", 7156, new[] { "Lord of Order" });
