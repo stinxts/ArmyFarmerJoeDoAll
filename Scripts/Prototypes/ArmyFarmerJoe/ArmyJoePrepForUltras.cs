@@ -80,6 +80,7 @@ public class ArmyJoePrepForUltras
     private const int UltraLevel = 90;
     private const float UltraDamageBoost = 1.30f;
     private const string UndeadWarrior = "Undead Warrior";
+    private const int UndeadWarriorCost = 1200;
     private const string LegionRevenant = "Legion Revenant";
 
     private bool _undeadWarriorNotBought;
@@ -381,7 +382,12 @@ public class ArmyJoePrepForUltras
 
         return SoloStep("PREP_LEGION_UNDEAD_WARRIOR", () => !Needed() || OwnsUndeadWarrior(), () =>
             {
-                Core.BuyItem("underworld", 215, UndeadWarrior);
+                // Checked first: Skua asks to confirm the purchase even when the account cannot pay for it.
+                int acs = Bot.Flash.GetGameObject<int>("world.myAvatar.objData.intCoins");
+                if (acs >= UndeadWarriorCost)
+                    Core.BuyItem("underworld", 215, UndeadWarrior);
+                else
+                    Core.Logger($"Not enough AC for Undead Warrior: this account has {acs} of {UndeadWarriorCost}.");
                 if (!OwnsUndeadWarrior())
                 {
                     _undeadWarriorNotBought = true;
@@ -1032,7 +1038,9 @@ public class ArmyJoePrepForUltras
         if (!HasClass("Lord of Order"))
             Core.Logger("Lord of Order comes from daily quests: run this script again tomorrow.");
         if (!IsInLegion() && !OwnsUndeadWarrior())
-            Core.Logger("The Legion needs Undead Warrior (1,200 AC): enable \"Buy Undead Warrior\" to get it.");
+            Core.Logger(Bot.Config?.Get<bool>("BuyUndeadWarrior") == true
+                ? "The Legion needs Undead Warrior, which was not bought: have 1,200 AC, run this script again and accept the purchase."
+                : "The Legion needs Undead Warrior (1,200 AC): enable \"Buy Undead Warrior\" to get it.");
     }
     #endregion Final gear and report
 
